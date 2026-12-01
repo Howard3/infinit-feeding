@@ -11,10 +11,11 @@ templ StudentQRLeadIn(schools map[string]string) {
                 <h2 class="text-sm font-semibold mb-2">What happens next</h2>
                 <ul class="list-disc pl-5 space-y-1 text-sm">
                     <li>After you choose a school, we will show a printable grid of that school's students' QR codes.</li>
+                    <li>Choose ID cards to print portrait CR80 cards (54mm wide × 85mm tall) with the child's photo, full name, LRN, QR code, and the foundation mark. A4 fits 9 cards per sheet; US Letter fits 6.</li>
                     <li>Alternatively, you can select specific students using the search below.</li>
-                    <li>The grid is formatted to print cleanly: 5 columns by 6 rows per page (30 per page).</li>
-                    <li>Only the QR codes and student names are included in the printout; the rest of the UI is hidden.</li>
-                    <li>If a student has no QR code yet, you'll see a gray placeholder that links to the student's page to generate one.</li>
+                    <li>The QR grid prints 5 columns by 6 rows per page (30 per page). ID cards tile with crop marks and print at true size when the scale is 100%.</li>
+                    <li>Only the cards or QR codes are included in the printout; the rest of the UI is hidden.</li>
+                    <li>If a student has no QR code yet, you'll see a placeholder that links to the student's page to generate one. A missing photo shows a person icon.</li>
                     <li>Only active students for the selected school are listed.</li>
                 </ul>
                 <p class="mt-3 text-xs text-blue-800">Tip: Use your browser's Print (Cmd/Ctrl+P) and keep scale at 100% for best results.</p>
@@ -32,7 +33,25 @@ templ StudentQRLeadIn(schools map[string]string) {
                             Name:        "school_id",
                             Placeholder: "Select a school",
                         })
-                        <p class="mt-1 text-xs text-gray-500">Select the school to generate its QR code sheet. If you pick specific students below, that selection takes priority.</p>
+                        <p class="mt-1 text-xs text-gray-500">Select the school to generate its sheet. If you pick specific students below, that selection takes priority.</p>
+                    </div>
+                    <div>
+                        <label class="text-sm font-medium text-gray-700">Format</label>
+                        <div class="mt-2 space-y-2 text-sm text-gray-800">
+                            <label class="flex items-center gap-2">
+                                <input type="radio" name="format" value="qr" checked/>
+                                QR codes (existing 5×6 grid)
+                            </label>
+                            <label class="flex items-center gap-2">
+                                <input type="radio" name="format" value="cards"/>
+                                ID cards (54mm × 85mm portrait)
+                            </label>
+                        </div>
+                        <label class="mt-3 block text-sm font-medium text-gray-700" for="paper">Paper for ID cards</label>
+                        <select id="paper" name="paper" class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+                            <option value="a4" selected>A4 — 9 cards (3×3)</option>
+                            <option value="letter">US Letter — 6 cards (3×2)</option>
+                        </select>
                     </div>
                 </div>
 
