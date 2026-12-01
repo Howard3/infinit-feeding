@@ -60,6 +60,27 @@ func TestRosterFragmentOmitsPreview(t *testing.T) {
 	}
 }
 
+func TestSearchResetsBatchOnlyWhenQueryChanges(t *testing.T) {
+	if searchResetsBatch(false, "", "cruz") {
+		t.Fatal("a first visit has no previous query")
+	}
+	if searchResetsBatch(true, "cruz", "cruz") {
+		t.Fatal("rows per page must keep the batch")
+	}
+	if searchResetsBatch(true, " cruz ", "cruz") {
+		t.Fatal("surrounding space is the same query")
+	}
+	if !searchResetsBatch(true, "cruz", "ana") {
+		t.Fatal("a new search resets the batch")
+	}
+	if !searchResetsBatch(true, "", "ana") {
+		t.Fatal("typing into an empty search resets the batch")
+	}
+	if batchResetReason("qr") != "qr" || batchResetReason("paper") != "paper" || batchResetReason("1") != "list" || batchResetReason("") != "" {
+		t.Fatal("batch reset tokens")
+	}
+}
+
 func urlValues(in map[string]string) map[string][]string {
 	out := map[string][]string{}
 	for k, v := range in {

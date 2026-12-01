@@ -232,7 +232,11 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 	if perPage == 0 {
 		perPage = queryUint(q, "per_page")
 	}
-	reset := q.Get("batch_reset") == "1"
+	resetReason := batchResetReason(q.Get("batch_reset"))
+	if searchResetsBatch(q.Has("prev_q"), q.Get("prev_q"), search) {
+		resetReason = "list"
+	}
+	reset := resetReason != ""
 	all := !reset && (q.Get("batch") == "all" || q.Get("print_all") == "1")
 	custom := !reset && !all && q.Get("custom") == "1"
 	var index, from, to uint
@@ -276,37 +280,42 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 
 	filters := bulkFilterValues(schoolID, search, format, paper, batch, studentIDs, window.PerPage)
 	list := reportstempl.PrintList{
-		Show:       true,
-		Selected:   len(studentIDs) > 0,
-		Reset:      reset,
-		SchoolName: schoolName,
-		Query:      search,
-		Roster:     roster,
-		Window:     window,
-		Batch:      batch,
-		Paper:      paper,
-		Format:     format,
-		Filters:    filters,
+		Show:        true,
+		Selected:    len(studentIDs) > 0,
+		Reset:       reset,
+		ResetReason: resetReason,
+		SchoolName:  schoolName,
+		Query:       search,
+		Roster:      roster,
+		Window:      window,
+		Batch:       batch,
+		Paper:       paper,
+		Format:      format,
+		Filters:     filters,
+	}
+	cardReason := "paper"
+	if format != idcard.FormatCards {
+		cardReason = "cards"
 	}
 	list.QRHref = filterHref(filters, func(v url.Values) {
 		v.Del("format")
 		v.Del("paper")
 		clearBatch(v)
-		v.Set("batch_reset", "1")
+		v.Set("batch_reset", "qr")
 		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
 	list.A4Href = filterHref(filters, func(v url.Values) {
 		v.Set("format", "cards")
 		v.Set("paper", "a4")
 		clearBatch(v)
-		v.Set("batch_reset", "1")
+		v.Set("batch_reset", cardReason)
 		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
 	list.LetterHref = filterHref(filters, func(v url.Values) {
 		v.Set("format", "cards")
 		v.Set("paper", "letter")
 		clearBatch(v)
-		v.Set("batch_reset", "1")
+		v.Set("batch_reset", cardReason)
 		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
 	s.writeBulkPrint(w, r, list, printed, layout)
@@ -336,6 +345,28 @@ func (s *Server) writeBulkPrint(w http.ResponseWriter, r *http.Request, list rep
 		return
 	}
 	s.renderTempl(w, r, reportstempl.StudentQRBulk(printed, list))
+}
+
+// batchResetReason maps the batch_reset query to a notice reason.
+// "1" is the older "list changed" token.
+func batchResetReason(raw string) string {
+	switch raw {
+	case "1", "list":
+		return "list"
+	case "paper", "qr", "cards":
+		return raw
+	default:
+		return ""
+	}
+}
+
+// searchResetsBatch is true only when the search form is submitted with a
+// different q than the page it came from. Changing rows per page keeps the batch.
+func searchResetsBatch(hasPrev bool, prevQ, q string) bool {
+	if !hasPrev {
+		return false
+	}
+	return strings.TrimSpace(prevQ) != strings.TrimSpace(q)
 }
 
 func clearBatch(v url.Values) {

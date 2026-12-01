@@ -102,6 +102,23 @@ func TestBatchChoicesByFormat(t *testing.T) {
 	}
 }
 
+func TestResetNoticeReason(t *testing.T) {
+	cards := ResolveSelection(54, FormatCards, PaperA4, 0, 0, 0, false, false)
+	if got := cards.ResetNotice("paper"); got != "Batch reset to sheets 1–5 because the paper changed." {
+		t.Fatalf("paper = %q", got)
+	}
+	if got := cards.ResetNotice("list"); got != "Batch reset to sheets 1–5 because the list changed." {
+		t.Fatalf("list = %q", got)
+	}
+	if got := cards.ResetNotice("cards"); got != "Batch reset to sheets 1–5 because you switched to ID cards." {
+		t.Fatalf("cards = %q", got)
+	}
+	qr := ResolveSelection(100, FormatQR, PaperA4, 0, 0, 0, false, false)
+	if got := qr.ResetNotice("qr"); got != "Batch reset to sheets 1–3 because you switched to QR codes." {
+		t.Fatalf("qr = %q", got)
+	}
+}
+
 func TestCustomSheetRangeClamps(t *testing.T) {
 	// 5 sheets exist; asking for 1–9 clamps and says so.
 	got := ResolveSelection(40, FormatCards, PaperA4, 0, 1, 9, false, true)

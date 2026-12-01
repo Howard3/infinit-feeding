@@ -14,20 +14,21 @@ const bulkPrintPath = "/admin/reports/student-qr-bulk"
 // PrintList is the batch that prints and the roster used to check it.
 // Filters is the query that page links must keep, without the page number.
 type PrintList struct {
-	Show       bool
-	Selected   bool
-	Reset      bool
-	SchoolName string
-	Query      string
-	Roster     []*student.ProjectedStudent
-	Window     idcard.Window
-	Batch      idcard.Batch
-	Paper      idcard.Paper
-	Format     idcard.Format
-	Filters    url.Values
-	QRHref     string
-	A4Href     string
-	LetterHref string
+	Show        bool
+	Selected    bool
+	Reset       bool
+	ResetReason string
+	SchoolName  string
+	Query       string
+	Roster      []*student.ProjectedStudent
+	Window      idcard.Window
+	Batch       idcard.Batch
+	Paper       idcard.Paper
+	Format      idcard.Format
+	Filters     url.Values
+	QRHref      string
+	A4Href      string
+	LetterHref  string
 }
 
 // rosterRow is one body line, plus the sheet divider that precedes it.
@@ -60,6 +61,22 @@ func (p PrintList) subtitle() string {
 		word = "active student"
 	}
 	return fmt.Sprintf("%s · %d %s", p.SchoolName, n, word)
+}
+
+func (p PrintList) resetNotice() string {
+	return p.Batch.ResetNotice(p.ResetReason)
+}
+
+// rangeSlow is true when a custom sheet span is wider than one radio batch.
+func (p PrintList) rangeSlow() bool {
+	if !p.Batch.Custom || p.Batch.SheetFrom == 0 || p.Batch.SheetTo < p.Batch.SheetFrom {
+		return false
+	}
+	size := p.Batch.BatchSheets
+	if size == 0 {
+		size = 1
+	}
+	return p.Batch.SheetTo-p.Batch.SheetFrom+1 > size
 }
 
 func (p PrintList) showing() string {

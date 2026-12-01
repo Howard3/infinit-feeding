@@ -3,11 +3,11 @@ package reportstempl
 import "fmt"
 import "geevly/internal/webapi/idcard"
 
-templ formatLink(href string, label string, on bool) {
+templ formatLink(id string, href string, label string, on bool) {
 	if on {
-		<a class="format-choice is-on" href={ templ.SafeURL(href) } aria-current="true" hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
+		<a id={ id } class="format-choice is-on" href={ templ.SafeURL(href) } aria-current="true" hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
 	} else {
-		<a class="format-choice" href={ templ.SafeURL(href) } hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
+		<a id={ id } class="format-choice" href={ templ.SafeURL(href) } hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
 	}
 }
 
@@ -18,15 +18,15 @@ templ printShell(list PrintList) {
 			<p class="print-sub">{ list.subtitle() }</p>
 		</header>
 		<div class="print-switch print-ui" role="group" aria-label="Format and paper">
-			@formatLink(list.QRHref, "QR codes", list.Format != idcard.FormatCards)
-			@formatLink(list.A4Href, "ID cards · A4 (9 per sheet)", list.Format == idcard.FormatCards && list.Paper != idcard.PaperLetter)
-			@formatLink(list.LetterHref, "ID cards · Letter (6 per sheet)", list.Format == idcard.FormatCards && list.Paper == idcard.PaperLetter)
+			@formatLink("format-qr", list.QRHref, "QR codes", list.Format != idcard.FormatCards)
+			@formatLink("format-a4", list.A4Href, "ID cards · A4 (9 per sheet)", list.Format == idcard.FormatCards && list.Paper != idcard.PaperLetter)
+			@formatLink("format-letter", list.LetterHref, "ID cards · Letter (6 per sheet)", list.Format == idcard.FormatCards && list.Paper == idcard.PaperLetter)
 		</div>
 		<section class="print-batch print-ui" aria-labelledby="batch-step">
 			<h2 id="batch-step">Step 1: Choose a batch</h2>
 			<p class="batch-summary">{ list.Batch.Summary() }</p>
 			if list.Reset {
-				<p class="batch-reset" role="status">{ list.Batch.ResetNotice() }</p>
+				<p class="batch-reset">{ list.resetNotice() }</p>
 			}
 			<form id="batch-form" method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
 				for key, values := range list.Filters {
@@ -44,7 +44,7 @@ templ printShell(list PrintList) {
 					}
 					for _, choice := range list.Batch.Choices {
 						<label class="batch-choice">
-							<input type="radio" name="batch_index" value={ fmt.Sprintf("%d", choice.Index) } checked?={ list.Batch.Index == choice.Index && !list.Batch.Custom && !list.Batch.All } onchange="this.form.requestSubmit()"/>
+							<input id={ fmt.Sprintf("batch-choice-%d", choice.Index) } type="radio" name="batch_index" value={ fmt.Sprintf("%d", choice.Index) } checked?={ list.Batch.Index == choice.Index && !list.Batch.Custom && !list.Batch.All } onchange="this.form.requestSubmit()"/>
 							{ choice.Label() }
 						</label>
 					}
@@ -53,7 +53,7 @@ templ printShell(list PrintList) {
 			</form>
 			<details class="custom-range" open?={ list.Batch.Custom }>
 				<summary>Custom sheet range</summary>
-				<form method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
+				<form method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="find button" hx-sync="this:replace">
 					for key, values := range list.Filters {
 						if key != "batch" && key != "batch_index" && key != "batch_from" && key != "batch_to" && key != "custom" && key != "batch_reset" && key != "page" {
 							for _, value := range values {
@@ -65,20 +65,22 @@ templ printShell(list PrintList) {
 					<input type="hidden" name="custom" value="1"/>
 					<div class="range-row">
 						<label for="sheet-from">From sheet
-							<input id="sheet-from" name="batch_from" type="number" inputmode="numeric" min="1" value={ fmt.Sprintf("%d", list.Batch.SheetFrom) } data-per={ fmt.Sprintf("%d", list.Batch.PerSheet) } data-total={ fmt.Sprintf("%d", list.Batch.TotalStudents) }/>
+							<input id="sheet-from" name="batch_from" type="number" inputmode="numeric" min="1" value={ fmt.Sprintf("%d", list.Batch.SheetFrom) } data-per={ fmt.Sprintf("%d", list.Batch.PerSheet) } data-total={ fmt.Sprintf("%d", list.Batch.TotalStudents) } data-batch={ fmt.Sprintf("%d", list.Batch.BatchSheets) }/>
 						</label>
 						<label for="sheet-to">To sheet
 							<input id="sheet-to" name="batch_to" type="number" inputmode="numeric" min="1" value={ fmt.Sprintf("%d", list.Batch.SheetTo) }/>
 						</label>
-						<span id="range-students" aria-live="polite">{ list.rangeText() }</span>
+						<span id="range-students">{ list.rangeText() }</span>
 						<button type="submit">Preview this range</button>
 					</div>
 				</form>
+				<p id="range-warn" class="clamp-note" hidden?={ !list.rangeSlow() }>This range is more than one batch, slow on mobile data.</p>
 				if list.Batch.Clamped {
 					<p class="clamp-note">{ list.Batch.ClampNotice() }</p>
 				}
 			</details>
-			<p id="print-status" role="status" class="print-readiness">Loading photos…</p>
+			<p id="print-status" class="print-readiness">Loading images…</p>
+			<p id="print-status-live" class="visually-hidden" role="status">Loading images…</p>
 			<span id="preview-indicator" class="htmx-indicator">Loading preview…</span>
 			<button type="button" id="print-batch" class="print-go" disabled data-sheets={ fmt.Sprintf("%d", sheetSpan(list)) } data-empty?={ list.Batch.Count == 0 } onclick="window.print()">{ list.Batch.PrintLabel() }</button>
 			if list.Batch.TotalStudents > 0 && !list.Batch.All {
@@ -123,11 +125,15 @@ templ printShell(list PrintList) {
 			.batch-reset { font-weight: 700; }
 			.print-job fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 8px 12px; }
 			.print-job legend { font-size: 16px; font-weight: 700; padding: 0 4px; }
-			.batch-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 16px; padding: 8px 0; }
 			.custom-range { margin: 8px 0 12px; font-size: 16px; }
-			.custom-range summary { cursor: pointer; font-size: 16px; min-height: 44px; display: flex; align-items: center; }
+			.custom-range summary { cursor: pointer; font-size: 16px; min-height: 44px; display: list-item; list-style-position: inside; padding: 10px 0; }
 			.range-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 8px; }
 			.print-job label { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+			.print-job .batch-choice { flex-direction: row; align-items: center; gap: 8px; font-size: 16px; padding: 8px 0; }
+			.visually-hidden {
+				position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+				overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+			}
 			.print-job input, .print-job select {
 				font-family: inherit; font-size: 16px; color: var(--ink);
 				border: 1px solid var(--line); border-radius: 6px; padding: 8px;
@@ -189,18 +195,32 @@ templ printShell(list PrintList) {
 					if (!preview) return;
 					preview.querySelectorAll(".qr-code canvas, .qr-code img").forEach(function (node) {
 						node.classList.add("print-asset");
+						node.setAttribute("data-kind", "qr");
+						if (node.tagName === "IMG") node.alt = "";
 					});
 				}
 				function showRetry(img) {
 					var btn = img.parentElement && img.parentElement.querySelector(".asset-retry");
-					if (btn) btn.hidden = img.dataset.state !== "error";
+					if (!btn) return;
+					btn.hidden = img.dataset.state !== "error" && img.dataset.state !== "missing";
 				}
 				function watch(img) {
 					if (img.dataset.watched === "1") return;
+					if (img.tagName === "CANVAS") {
+						img.dataset.watched = "1";
+						img.dataset.state = "ok";
+						return;
+					}
+					// qrcode.js inserts an img and sets src afterwards. An img
+					// with no src is still loading, not a failure.
+					if (!img.getAttribute("src")) {
+						img.dataset.state = "loading";
+						return;
+					}
 					img.dataset.watched = "1";
-					if (img.tagName === "CANVAS") { img.dataset.state = "ok"; return; }
 					var done = function (ok) {
-						img.dataset.state = ok ? "ok" : "error";
+						if (!ok && img.getAttribute("data-kind") === "photo") img.dataset.state = "missing";
+						else img.dataset.state = ok ? "ok" : "error";
 						showRetry(img);
 						refresh();
 					};
@@ -208,40 +228,53 @@ templ printShell(list PrintList) {
 					img.addEventListener("error", function () { done(false); });
 					if (img.complete) done(img.naturalWidth > 0);
 				}
+				function announce(key, text) {
+					var live = document.getElementById("print-status-live");
+					if (!live || live.dataset.key === key) return;
+					live.dataset.key = key;
+					live.textContent = text;
+				}
 				function refresh() {
 					markGenerated();
 					var imgs = assets();
 					imgs.forEach(watch);
-					var ready = 0, failed = 0;
+					var ready = 0, failed = 0, missing = 0;
 					imgs.forEach(function (img) {
-						if (img.dataset.state === "ok") ready++;
+						if (img.dataset.state === "ok" || img.dataset.state === "missing") ready++;
 						else if (img.dataset.state === "error") failed++;
+						if (img.dataset.state === "missing") missing++;
 					});
 					if (!button || !status) return;
 					var n = Number(button.getAttribute("data-sheets") || "0");
-					if (button.getAttribute("data-empty") === "true" || button.hasAttribute("data-empty") && button.getAttribute("data-empty") !== "false") {
-						if (n === 0) {
-							status.textContent = "Nothing to print";
-							button.disabled = true;
-							if (preview) preview.setAttribute("aria-busy", "false");
-							return;
-						}
-					}
-					if (failed > 0) {
-						status.textContent = failed + (failed === 1 ? " image failed. Retry before printing." : " images failed. Retry before printing.");
+					if (button.hasAttribute("data-empty") && n === 0) {
+						status.textContent = "Nothing to print";
 						button.disabled = true;
 						if (preview) preview.setAttribute("aria-busy", "false");
+						announce("empty", "Nothing to print");
+						return;
+					}
+					if (failed > 0) {
+						var failWord = failed === 1 ? "1 image failed" : failed + " images failed";
+						status.textContent = failWord + ". Retry before printing.";
+						button.disabled = true;
+						if (preview) preview.setAttribute("aria-busy", "false");
+						announce("failed:" + failed, failWord + "…");
 						return;
 					}
 					if (ready < imgs.length) {
-						status.textContent = "Loading photos… " + ready + " of " + imgs.length + " ready";
+						status.textContent = "Loading images… " + ready + " of " + imgs.length + " ready";
 						button.disabled = true;
 						if (preview) preview.setAttribute("aria-busy", "true");
+						announce("loading", "Loading images…");
 						return;
 					}
-					status.textContent = "Ready to print: " + sheetsWord(n);
+					var readyText = "Ready to print: " + sheetsWord(n);
+					if (missing === 1) readyText += " · 1 photo missing (card shows the person icon)";
+					else if (missing > 1) readyText += " · " + missing + " photos missing (cards show the person icon)";
+					status.textContent = readyText;
 					button.disabled = false;
 					if (preview) preview.setAttribute("aria-busy", "false");
+					announce("ready:" + n, "Ready to print: " + sheetsWord(n));
 				}
 				function fitSheets() {
 					document.querySelectorAll(".sheet-clip").forEach(function (clip) {
@@ -270,7 +303,7 @@ templ printShell(list PrintList) {
 						img.src = base + (base.indexOf("?") >= 0 ? "&" : "?") + "retry=" + Date.now();
 					});
 					if (window.MutationObserver) {
-						new MutationObserver(function () { refresh(); }).observe(preview, { childList: true, subtree: true });
+						new MutationObserver(function () { refresh(); }).observe(preview, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
 					}
 				}
 				var rangeFrom = document.getElementById("sheet-from");
@@ -280,6 +313,7 @@ templ printShell(list PrintList) {
 					if (!rangeFrom || !rangeTo || !rangeOut) return;
 					var per = Number(rangeFrom.getAttribute("data-per")) || 1;
 					var total = Number(rangeFrom.getAttribute("data-total")) || 0;
+					var batch = Number(rangeFrom.getAttribute("data-batch")) || 1;
 					var from = Number(rangeFrom.value) || 1;
 					var to = Number(rangeTo.value) || from;
 					if (to < from) to = from;
@@ -287,6 +321,8 @@ templ printShell(list PrintList) {
 					var end = to * per;
 					if (end > total) end = total;
 					rangeOut.textContent = (total === 0 || start > total) ? "= no students" : "= students " + start + "–" + end;
+					var warn = document.getElementById("range-warn");
+					if (warn) warn.hidden = (to - from + 1) <= batch;
 				}
 				if (rangeFrom && rangeTo) {
 					rangeFrom.addEventListener("input", liveRange);
@@ -295,16 +331,28 @@ templ printShell(list PrintList) {
 				if (!window.__printJobBound) {
 					window.__printJobBound = true;
 					document.addEventListener("click", function (ev) {
-						var a = ev.target.closest && ev.target.closest("a[id^='pager-']");
+						var a = ev.target.closest && ev.target.closest("#format-qr, #format-a4, #format-letter, #roster-search-btn, a[id^='pager-']");
 						if (a && a.id) document.documentElement.setAttribute("data-print-focus", a.id);
+					});
+					document.addEventListener("change", function (ev) {
+						var el = ev.target;
+						if (el && el.id && el.id.indexOf("batch-choice-") === 0) {
+							document.documentElement.setAttribute("data-print-focus", el.id);
+						}
+					});
+					document.addEventListener("submit", function (ev) {
+						if (ev.target && ev.target.getAttribute && ev.target.getAttribute("role") === "search") {
+							document.documentElement.setAttribute("data-print-focus", "roster-search-btn");
+						}
 					});
 					document.addEventListener("htmx:afterSettle", function (ev) {
 						var target = ev.detail && ev.detail.target;
 						var id = document.documentElement.getAttribute("data-print-focus");
-						if (id && target && (target.id === "roster" || (target.querySelector && target.querySelector("#roster")))) {
+						if (id) {
 							var el = document.getElementById(id);
-							if (el && el.tagName === "A") el.focus();
-							else {
+							var rosterSwap = target && target.id === "roster";
+							if (el) el.focus();
+							else if (rosterSwap) {
 								var heading = document.getElementById("roster-heading");
 								if (heading) heading.focus();
 							}
@@ -342,16 +390,16 @@ templ RosterFragment(list PrintList) {
 templ rosterSection(list PrintList) {
 	<section id="roster" aria-labelledby="roster-heading">
 		<span id="roster-indicator" class="htmx-indicator">Loading list…</span>
-		<form role="search" method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
+		<form role="search" method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="find button" hx-sync="this:replace">
 			for key, values := range list.Filters {
-				if key != "q" && key != "limit" && key != "page" && key != "batch" && key != "batch_index" && key != "batch_from" && key != "batch_to" && key != "custom" && key != "batch_reset" {
+				if key != "q" && key != "limit" && key != "page" && key != "batch_reset" && key != "prev_q" {
 					for _, value := range values {
 						<input type="hidden" name={ key } value={ value }/>
 					}
 				}
 			}
 			<input type="hidden" name="page" value="1"/>
-			<input type="hidden" name="batch_reset" value="1"/>
+			<input type="hidden" name="prev_q" value={ list.Query }/>
 			<label for="roster-q">Search
 				<input id="roster-q" type="search" name="q" value={ list.Query } placeholder="Name or LRN"/>
 			</label>
@@ -365,7 +413,7 @@ templ rosterSection(list PrintList) {
 					}
 				</select>
 			</label>
-			<button type="submit">Search</button>
+			<button type="submit" id="roster-search-btn">Search</button>
 		</form>
 		if len(list.Roster) == 0 {
 			<p>No students match this school and search.</p>
@@ -438,6 +486,17 @@ templ rosterSection(list PrintList) {
 			.pager .pager-end { color: #6b7280; }
 			.pager-pages { display: none; }
 			.pager-compact { display: inline; }
+			@media (min-width: 960px) and (pointer: fine) {
+				#roster form button {
+					font-size: 14px;
+					line-height: 1.2;
+					padding: 8px 12px;
+					border: 1px solid #d1d5db;
+					border-radius: 6px;
+					background: #fff;
+					min-height: 0;
+				}
+			}
 			@media (min-width: 960px) {
 				.pager-pages { display: inline-flex; }
 				.pager-compact { display: none; }

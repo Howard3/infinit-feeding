@@ -226,7 +226,9 @@ templ cardSheetBody(v IDCardView) {
 				border: 1px solid #cb2129; border-radius: 4px; cursor: pointer;
 			}
 			.asset-retry[hidden] { display: none !important; }
-			img.print-asset[data-state="error"] { visibility: hidden; }
+			img.print-asset[data-state="error"],
+			img.print-asset[data-kind="photo"][data-state="missing"] { display: none; }
+			.id-photo .asset-retry { top: auto; bottom: 0; min-height: 0; font-size: 2.4mm; padding: 0.3mm; z-index: 2; }
 			.id-qr-missing {
 				width: 26mm;
 				height: 26mm;
@@ -285,7 +287,7 @@ templ studentIDCard(s *student.ProjectedStudent) {
 			<div class="id-body">
 				<div class="id-logo">
 					<span class="asset">
-						<img class="print-asset" src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
+						<img class="print-asset" data-kind="logo" src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
 						<button type="button" class="asset-retry" hidden>Retry logo</button>
 					</span>
 				</div>
@@ -293,7 +295,7 @@ templ studentIDCard(s *student.ProjectedStudent) {
 				<div class="id-photo">
 					if s.ProfilePhotoID != "" {
 						<span class="asset">
-							<img class="print-asset" src={ photoSrc(s.ProfilePhotoID) } alt={ cardName(s) }/>
+							<img class="print-asset" data-kind="photo" src={ photoSrc(s.ProfilePhotoID) } alt=""/>
 							<button type="button" class="asset-retry" hidden>Retry photo</button>
 						</span>
 					}
@@ -317,7 +319,7 @@ templ studentIDCard(s *student.ProjectedStudent) {
 				<div class="id-qr">
 					if s.QRCode != "" {
 						<span class="asset">
-							<img class="print-asset" src={ qrSrc(s.QRCode) } alt="Student QR code"/>
+							<img class="print-asset" data-kind="qr" src={ qrSrc(s.QRCode) } alt=""/>
 							<button type="button" class="asset-retry" hidden>Retry QR code</button>
 						</span>
 					} else {

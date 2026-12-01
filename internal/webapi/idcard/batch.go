@@ -294,15 +294,25 @@ func (b Batch) PrintLabel() string {
 	return fmt.Sprintf("Print batch %d (%d %s)", b.Index, sheets, word)
 }
 
-// ResetNotice is shown after a search or a paper change clears the batch.
-func (b Batch) ResetNotice() string {
+// ResetNotice explains why the batch went back to the default.
+// reason is "list", "paper", "qr", or "cards".
+func (b Batch) ResetNotice(reason string) string {
+	why := "the list changed"
+	switch reason {
+	case "paper":
+		why = "the paper changed"
+	case "qr":
+		why = "you switched to QR codes"
+	case "cards":
+		why = "you switched to ID cards"
+	}
 	if b.SheetFrom == 0 || b.SheetTo == 0 {
-		return "Batch reset because the list changed."
+		return "Batch reset because " + why + "."
 	}
 	if b.SheetFrom == b.SheetTo {
-		return fmt.Sprintf("Batch reset to sheet %d because the list changed.", b.SheetFrom)
+		return fmt.Sprintf("Batch reset to sheet %d because %s.", b.SheetFrom, why)
 	}
-	return fmt.Sprintf("Batch reset to sheets %d–%d because the list changed.", b.SheetFrom, b.SheetTo)
+	return fmt.Sprintf("Batch reset to sheets %d–%d because %s.", b.SheetFrom, b.SheetTo, why)
 }
 
 // PreviewAllLabel is the quiet link that loads every sheet.

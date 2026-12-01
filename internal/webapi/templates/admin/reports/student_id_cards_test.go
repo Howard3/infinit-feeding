@@ -60,6 +60,14 @@ func TestRosterPageRendersShowingAndBatch(t *testing.T) {
 		"Preview all 5",
 		"slow on mobile data",
 		`id="roster"`,
+		`id="batch-choice-1"`,
+		`id="format-qr"`,
+		`id="format-a4"`,
+		`id="format-letter"`,
+		`id="roster-search-btn"`,
+		`name="prev_q"`,
+		`hx-disabled-elt="find button"`,
+		`id="print-status-live"`,
 		`hx-target="#roster"`,
 		`loading="lazy"`,
 	} {
@@ -73,6 +81,9 @@ func TestRosterPageRendersShowingAndBatch(t *testing.T) {
 		if !got {
 			t.Errorf("markup missing %q", want)
 		}
+	}
+	if strings.Contains(body, `id="print-status" role="status"`) {
+		t.Fatal("the visible image counter is a live region")
 	}
 }
 
@@ -89,9 +100,14 @@ func TestWritePagedPreview(t *testing.T) {
 	}
 	roster := make([]*student.ProjectedStudent, len(names))
 	for i, n := range names {
+		photo := ""
+		if i == 4 {
+			photo = "no-such-photo"
+		}
 		roster[i] = &student.ProjectedStudent{
 			ID: uint(i + 1), FirstName: n.first, LastName: n.last,
 			StudentID: fmt.Sprintf("100%d", i+1), QRCode: "abcdefghij",
+			ProfilePhotoID: photo,
 		}
 	}
 	filters := map[string][]string{
