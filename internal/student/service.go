@@ -191,6 +191,32 @@ func (s *StudentService) ListStudents(ctx context.Context, limit, page uint, opt
 	}, nil
 }
 
+// ListStudentRange returns limit students starting at a 0-based offset in the
+// same order as ListStudents, plus the total matching count.
+func (s *StudentService) ListStudentRange(ctx context.Context, offset, limit uint, opts ...ListOption) (*ListStudentsResponse, error) {
+	filters := StudentListFilters{
+		UseRange:    true,
+		RangeOffset: offset,
+		RangeLimit:  limit,
+	}
+	for _, opt := range opts {
+		opt(&filters)
+	}
+	students, err := s.repo.ListStudents(ctx, limit, 1, filters)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list students: %w", err)
+	}
+	count, err := s.repo.CountStudents(ctx, filters)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count students: %w", err)
+	}
+	return &ListStudentsResponse{
+		Students: students,
+		Count:    count,
+		Filters:  filters,
+	}, nil
+}
+
 func (s *StudentService) CreateStudent(ctx context.Context, req *eda.Student_Create) (*Aggregate, error) {
 	studentAgg := &Aggregate{}
 	newID, err := s.repo.GetNewID(ctx)

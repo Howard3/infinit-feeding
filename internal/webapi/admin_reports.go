@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	vex "github.com/Howard3/valueextractor"
@@ -158,155 +159,239 @@ func (s *Server) adminReportStudentChip(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) exportStudentQRBulk(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	if idcard.NormalizeFormat(q.Get("format")) == idcard.FormatCards {
-		s.exportStudentIDCards(w, r)
-		return
-	}
-
-	cardsHref := idcard.SiblingPath(q, idcard.FormatCards, idcard.NormalizePaper(q.Get("paper")))
-
-	// Allow selecting explicit students via student_ids[]; when present, ignore pagination and school filter
-	studentIDs := q["student_ids[]"]
-	if len(studentIDs) == 0 {
-		// support "student_ids" as well
-		studentIDs = q["student_ids"]
-	}
-	if len(studentIDs) > 0 {
-		sts, err := s.Services.StudentSvc.FetchManyStudentProjections(r.Context(), studentIDs)
-		if err != nil {
-			s.errorPage(w, r, "Error fetching selected students", err)
-			return
-		}
-		// Build a simple pagination showing total count
-		count := uint(len(sts))
-		pagination := components.NewPagination(1, count, count)
-		pagination.URL = "/admin/reports/student-qr-bulk"
-		s.renderTempl(w, r, reportstempl.StudentQRBulk(sts, "Selected Students", pagination, cardsHref))
-		return
-	}
-
-	// Pagination: default to 30 per page for a 5x6 printable grid
-	page := s.pageQuery(r)
-	limit := uint(30)
-	if l := s.limitQuery(r); l != 15 { // respect explicit limit when provided
-		limit = l
-	}
-
-	// Filters: active students, optionally filter by school
-	listOptions := []student.ListOption{student.ActiveOnly()}
-	schoolID := r.URL.Query().Get("school_id")
-	if schoolID != "" {
-		if id, err := strconv.ParseUint(schoolID, 10, 64); err == nil {
-			listOptions = append(listOptions, student.InSchools(id))
-		}
-	}
-
-	res, err := s.Services.StudentSvc.ListStudents(r.Context(), limit, page, listOptions...)
-	if err != nil {
-		s.errorPage(w, r, "Error fetching students", err)
-		return
-	}
-
-	// Determine school name for title
-	schoolName := "All Schools"
-	if schoolID != "" {
-		schoolMap, err := s.Services.SchoolSvc.MapSchoolsByID(r.Context())
-		if err != nil {
-			s.errorPage(w, r, "Error fetching schools", err)
-			return
-		}
-		if id, err := strconv.ParseUint(schoolID, 10, 64); err == nil {
-			if name, ok := schoolMap[id]; ok {
-				schoolName = name
-			}
-		}
-	}
-
-	// Build pagination
-	pagination := components.NewPagination(page, limit, uint(res.Count))
-	baseURL := "/admin/reports/student-qr-bulk"
-	if schoolID != "" {
-		baseURL = fmt.Sprintf("%s?school_id=%s", baseURL, schoolID)
-	}
-	pagination.URL = baseURL
-
-	// Render the bulk QR page with pagination and title
-	s.renderTempl(w, r, reportstempl.StudentQRBulk(res.Students, schoolName, pagination, cardsHref))
+	s.renderBulkPrint(w, r)
 }
 
-// exportStudentIDCards renders CR80 portrait cards. A school or an explicit
-// selection is printed in full, tiled onto A4 or Letter. With neither filter
-// the sheet is paginated so an unscoped request does not dump every student.
-func (s *Server) exportStudentIDCards(w http.ResponseWriter, r *http.Request) {
+// renderBulkPrint shows a paged roster for /admin/reports/student-qr-bulk and
+// a print preview of one batch (QR grid or ID cards). school_id and q stay
+// on every page link. Printing everything is batch=all.
+func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	format := idcard.NormalizeFormat(q.Get("format"))
 	paper := idcard.NormalizePaper(q.Get("paper"))
 	layout := idcard.SheetLayout(paper)
+	search := strings.TrimSpace(q.Get("q"))
+	schoolID := q.Get("school_id")
 
 	studentIDs := q["student_ids[]"]
 	if len(studentIDs) == 0 {
 		studentIDs = q["student_ids"]
 	}
-	schoolID := q.Get("school_id")
 
-	var (
-		students       []*student.ProjectedStudent
-		schoolName     string
-		err            error
-		showPagination bool
-		pagination     components.Pagination
-	)
-
-	switch {
-	case len(studentIDs) > 0:
-		students, err = s.Services.StudentSvc.FetchManyStudentProjections(r.Context(), studentIDs)
-		schoolName = "Selected Students"
-	case schoolID != "":
-		id, parseErr := strconv.ParseUint(schoolID, 10, 64)
-		if parseErr != nil {
-			s.errorPage(w, r, "Invalid school", parseErr)
-			return
-		}
-		students, err = s.listAllStudents(r.Context(), student.ActiveOnly(), student.InSchools(id))
+	opts := []student.ListOption{student.ActiveOnly()}
+	schoolName := "All Schools"
+	if len(studentIDs) == 0 && schoolID != "" {
+		id, err := strconv.ParseUint(schoolID, 10, 64)
 		if err != nil {
-			s.errorPage(w, r, "Error fetching students", err)
+			s.errorPage(w, r, "Invalid school", err)
 			return
 		}
+		opts = append(opts, student.InSchools(id))
 		schoolName, err = s.lookupSchoolName(r.Context(), id)
 		if err != nil {
 			s.errorPage(w, r, "Error fetching school", err)
 			return
 		}
-	default:
-		page := s.pageQuery(r)
-		limit := uint(layout.CardsPerPage)
-		res, listErr := s.Services.StudentSvc.ListStudents(r.Context(), limit, page, student.ActiveOnly())
-		if listErr != nil {
-			s.errorPage(w, r, "Error fetching students", listErr)
+	}
+	if len(studentIDs) == 0 && search != "" {
+		opts = append(opts, student.WithNameSearch(search))
+	}
+
+	var (
+		memory []*student.ProjectedStudent
+		total  uint
+	)
+	if len(studentIDs) > 0 {
+		found, err := s.Services.StudentSvc.FetchManyStudentProjections(r.Context(), studentIDs)
+		if err != nil {
+			s.errorPage(w, r, "Error fetching selected students", err)
 			return
 		}
-		students = res.Students
-		schoolName = "All Schools"
-		pagination = components.NewPagination(page, limit, uint(res.Count))
-		pagination.URL = "/admin/reports/student-qr-bulk?format=cards&paper=" + url.QueryEscape(string(paper))
-		showPagination = true
+		sort.Slice(found, func(i, j int) bool {
+			if found[i].LastName != found[j].LastName {
+				return found[i].LastName < found[j].LastName
+			}
+			if found[i].FirstName != found[j].FirstName {
+				return found[i].FirstName < found[j].FirstName
+			}
+			return found[i].ID < found[j].ID
+		})
+		memory = found
+		total = uint(len(found))
+		schoolName = "Selected Students"
+	} else {
+		probe, err := s.Services.StudentSvc.ListStudents(r.Context(), 1, 1, opts...)
+		if err != nil {
+			s.errorPage(w, r, "Error fetching students", err)
+			return
+		}
+		total = probe.Count
 	}
-	if err != nil {
-		s.errorPage(w, r, "Error fetching students", err)
+
+	perPage := queryUint(q, "limit")
+	if perPage == 0 {
+		perPage = queryUint(q, "per_page")
+	}
+	window := idcard.WindowFor(s.pageQuery(r), perPage, total)
+	batch := idcard.ResolveBatch(
+		total,
+		idcard.StudentsPerSheet(format, paper),
+		q.Get("batch"),
+		queryUint(q, "batch_from"),
+		queryUint(q, "batch_to"),
+		q.Get("batch") == "all" || q.Get("print_all") == "1",
+	)
+
+	var roster, printed []*student.ProjectedStudent
+	if memory != nil || len(studentIDs) > 0 {
+		roster = sliceStudents(memory, window.From, window.To)
+		printed = sliceStudents(memory, batch.StudentFrom, batch.StudentTo)
+	} else {
+		if window.From > 0 {
+			res, listErr := s.Services.StudentSvc.ListStudents(r.Context(), window.PerPage, window.Page, opts...)
+			if listErr != nil {
+				s.errorPage(w, r, "Error fetching students", listErr)
+				return
+			}
+			roster = res.Students
+		}
+		if batch.Count > 0 {
+			res, listErr := s.Services.StudentSvc.ListStudentRange(r.Context(), batch.StudentFrom-1, batch.Count, opts...)
+			if listErr != nil {
+				s.errorPage(w, r, "Error fetching students", listErr)
+				return
+			}
+			printed = res.Students
+		}
+	}
+
+	filters := bulkFilterValues(schoolID, search, format, paper, batch, studentIDs, window.PerPage)
+	list := reportstempl.PrintList{
+		Show:       true,
+		SchoolName: schoolName,
+		Query:      search,
+		Roster:     roster,
+		Window:     window,
+		Batch:      batch,
+		Paper:      paper,
+		Format:     format,
+		Filters:    filters,
+	}
+	qrHref := filterHref(filters, func(v url.Values) {
+		v.Del("format")
+		v.Del("paper")
+		v.Del("batch")
+		v.Del("batch_from")
+		v.Del("batch_to")
+	})
+	a4Href := filterHref(filters, func(v url.Values) {
+		v.Set("format", "cards")
+		v.Set("paper", "a4")
+		v.Del("batch")
+		v.Del("batch_from")
+		v.Del("batch_to")
+	})
+	letterHref := filterHref(filters, func(v url.Values) {
+		v.Set("format", "cards")
+		v.Set("paper", "letter")
+		v.Del("batch")
+		v.Del("batch_from")
+		v.Del("batch_to")
+	})
+
+	if format == idcard.FormatCards {
+		s.renderTempl(w, r, reportstempl.StudentIDCards(reportstempl.IDCardView{
+			Students:   printed,
+			SchoolName: schoolName,
+			Layout:     layout,
+			QRHref:     qrHref,
+			A4Href:     a4Href,
+			LetterHref: letterHref,
+			List:       list,
+		}))
 		return
 	}
 
-	view := reportstempl.IDCardView{
-		Students:       students,
-		SchoolName:     schoolName,
-		Layout:         layout,
-		QRHref:         idcard.SiblingPath(q, idcard.FormatQR, paper),
-		A4Href:         idcard.SiblingPath(q, idcard.FormatCards, idcard.PaperA4),
-		LetterHref:     idcard.SiblingPath(q, idcard.FormatCards, idcard.PaperLetter),
-		Pagination:     pagination,
-		ShowPagination: showPagination,
+	pagination := components.NewPagination(window.Page, window.PerPage, window.Total)
+	pagination.URL = "/admin/reports/student-qr-bulk"
+	if enc := filters.Encode(); enc != "" {
+		pagination.URL += "?" + enc
 	}
-	s.renderTempl(w, r, reportstempl.StudentIDCards(view))
+	s.renderTempl(w, r, reportstempl.StudentQRBulk(printed, schoolName, pagination, a4Href, list))
+}
+
+func sliceStudents(all []*student.ProjectedStudent, from, to uint) []*student.ProjectedStudent {
+	if from == 0 || to < from || len(all) == 0 {
+		return nil
+	}
+	start := int(from - 1)
+	end := int(to)
+	if start >= len(all) {
+		return nil
+	}
+	if end > len(all) {
+		end = len(all)
+	}
+	return all[start:end]
+}
+
+func queryUint(q url.Values, key string) uint {
+	raw := strings.TrimSpace(q.Get(key))
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil {
+		return 0
+	}
+	return uint(n)
+}
+
+func bulkFilterValues(schoolID, search string, format idcard.Format, paper idcard.Paper, batch idcard.Batch, studentIDs []string, perPage uint) url.Values {
+	v := url.Values{}
+	if len(studentIDs) > 0 {
+		for _, id := range studentIDs {
+			v.Add("student_ids[]", id)
+		}
+	} else {
+		if schoolID != "" {
+			v.Set("school_id", schoolID)
+		}
+		if search != "" {
+			v.Set("q", search)
+		}
+	}
+	if format == idcard.FormatCards {
+		v.Set("format", string(idcard.FormatCards))
+		v.Set("paper", string(paper))
+	}
+	if perPage > 0 {
+		v.Set("limit", strconv.FormatUint(uint64(perPage), 10))
+	}
+	switch batch.Unit {
+	case "all":
+		v.Set("batch", "all")
+	case "sheets", "students":
+		v.Set("batch", batch.Unit)
+		v.Set("batch_from", strconv.FormatUint(uint64(batch.From), 10))
+		v.Set("batch_to", strconv.FormatUint(uint64(batch.To), 10))
+	}
+	return v
+}
+
+func filterHref(base url.Values, edit func(url.Values)) string {
+	v := url.Values{}
+	for key, values := range base {
+		for _, value := range values {
+			v.Add(key, value)
+		}
+	}
+	edit(v)
+	enc := v.Encode()
+	if enc == "" {
+		return "/admin/reports/student-qr-bulk"
+	}
+	return "/admin/reports/student-qr-bulk?" + enc
 }
 
 func (s *Server) lookupSchoolName(ctx context.Context, id uint64) (string, error) {

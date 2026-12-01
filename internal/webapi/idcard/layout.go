@@ -277,12 +277,12 @@ func SymbolModuleMM(code string) (float64, error) {
 	return PrintQRBoxMM / float64(modules+8), nil
 }
 
-// SiblingPath builds the QR-sheet or ID-card URL, keeping the school and
-// any explicitly selected students. Page and limit are dropped so a card
-// job starts at the first sheet.
+// SiblingPath builds the QR-sheet or ID-card URL, keeping the school, the
+// search query, and any explicitly selected students. Page and limit are
+// dropped so a card job starts at the first sheet.
 func SiblingPath(q url.Values, format Format, paper Paper) string {
 	next := url.Values{}
-	for _, key := range []string{"school_id", "student_ids[]", "student_ids"} {
+	for _, key := range []string{"school_id", "q", "student_ids[]", "student_ids"} {
 		for _, v := range q[key] {
 			if v == "" {
 				continue

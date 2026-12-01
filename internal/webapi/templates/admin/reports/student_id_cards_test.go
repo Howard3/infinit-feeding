@@ -13,6 +13,118 @@ import (
 	"geevly/internal/webapi/idcard"
 )
 
+func TestRosterPageRendersShowingAndBatch(t *testing.T) {
+	roster := []*student.ProjectedStudent{
+		{ID: 1, FirstName: "Ana", LastName: "Cruz", StudentID: "111"},
+		{ID: 2, FirstName: "Bea", LastName: "Cruz", StudentID: "222"},
+	}
+	var buf strings.Builder
+	err := StudentIDCards(IDCardView{
+		Students: []*student.ProjectedStudent{
+			{ID: 1, FirstName: "Ana", LastName: "Cruz", StudentID: "111", QRCode: "abcdefghij"},
+		},
+		SchoolName: "School 3",
+		Layout:     idcard.SheetLayout(idcard.PaperA4),
+		List: PrintList{
+			Show:       true,
+			SchoolName: "School 3",
+			Query:      "cruz",
+			Roster:     roster,
+			Window:     idcard.WindowFor(1, 2, 5),
+			Batch:      idcard.ResolveBatch(5, 9, "sheets", 1, 1, false),
+			Paper:      idcard.PaperA4,
+			Format:     idcard.FormatCards,
+			Filters:    map[string][]string{"school_id": {"3"}, "q": {"cruz"}, "format": {"cards"}, "paper": {"a4"}},
+		},
+	}).Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	if !strings.Contains(body, "Showing 1-2 of 5") {
+		t.Fatal("roster missing showing line")
+	}
+	if !strings.Contains(body, "school_id=3") || !strings.Contains(body, "q=cruz") {
+		t.Fatal("pager dropped school or search")
+	}
+	if !strings.Contains(body, "Full set: 5 students, 1 sheet") {
+		t.Fatalf("batch summary missing: %s", body)
+	}
+}
+
+func TestWritePagedPreview(t *testing.T) {
+	dir := os.Getenv("CARD_SAMPLE_DIR")
+	if dir == "" {
+		t.Skip("set CARD_SAMPLE_DIR to write rendered samples")
+	}
+	firsts := []string{"Ana", "Bea", "Juan", "Liza", "Pedro", "Rosa", "Sofia", "Tomas", "Uma", "Vera", "Wella", "Xeno", "Yana", "Zeke", "Nico"}
+	lasts := []string{"Cruz", "Cruz", "Dela Cruz", "Garcia", "Mendoza", "Navarro", "Ocampo", "Perez", "Quinto", "Ramos", "Santos", "Torres", "Uy", "Villanueva", "Wong"}
+	roster := make([]*student.ProjectedStudent, len(firsts))
+	for i := range firsts {
+		roster[i] = &student.ProjectedStudent{
+			ID: uint(i + 1), FirstName: firsts[i], LastName: lasts[i],
+			StudentID: fmt.Sprintf("100%d", i+1), QRCode: "abcdefghij",
+		}
+	}
+	printed := roster[:9]
+	filters := map[string][]string{
+		"school_id": {"3"}, "q": {"cruz"}, "format": {"cards"}, "paper": {"a4"},
+		"batch": {"sheets"}, "batch_from": {"1"}, "batch_to": {"1"}, "limit": {"15"},
+	}
+	list := PrintList{
+		Show: true, SchoolName: "School 3", Query: "cruz", Roster: roster,
+		Window: idcard.WindowFor(1, 15, 40),
+		Batch:  idcard.ResolveBatch(40, 9, "sheets", 1, 1, false),
+		Paper:  idcard.PaperA4, Format: idcard.FormatCards, Filters: filters,
+	}
+	var buf strings.Builder
+	if err := StudentIDCards(IDCardView{
+		Students:   printed,
+		SchoolName: "School 3",
+		Layout:     idcard.SheetLayout(idcard.PaperA4),
+		QRHref:     "/admin/reports/student-qr-bulk?school_id=3&q=cruz",
+		A4Href:     "/admin/reports/student-qr-bulk?format=cards&paper=a4&school_id=3&q=cruz",
+		LetterHref: "/admin/reports/student-qr-bulk?format=cards&paper=letter&school_id=3&q=cruz",
+		List:       list,
+	}).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+	png, err := idcard.EncodeLookupQR("abcdefghij", 220)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qrURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	qrURL := "/admin/student/QRCode?data=" + idcard.QRDataParam("abcdefghij") + "&amp;size=" + fmt.Sprintf("%d", idcard.PrintQRPixels)
+	page = strings.ReplaceAll(page, qrURL, qrURI)
+	logo, err := os.ReadFile("../../../../../static/img/iogf-logo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = strings.ReplaceAll(page, "/static/img/iogf-logo.png", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(logo))
+	page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Paged roster</title></head><body style=\"margin:16px;background:#f3f4f6\">" + page + "</body></html>"
+	if err := os.WriteFile(dir+"/paged-roster.html", []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLeadInCardsButtonLabel(t *testing.T) {
+	var buf strings.Builder
+	if err := StudentQRLeadIn(map[string]string{"3": "School 3"}).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	if !strings.Contains(body, "Generate ID cards") || !strings.Contains(body, "Generate QR codes") {
+		t.Fatal("submit button does not switch with the format")
+	}
+}
+
+func TestCardNameNil(t *testing.T) {
+	if cardName(nil) != "" {
+		t.Fatal("nil student should not panic")
+	}
+}
+
 func TestStudentIDCardsMarkup(t *testing.T) {
 	const code = "K7mnpQR3st"
 	students := []*student.ProjectedStudent{

@@ -52,6 +52,10 @@ type StudentListFilters struct {
 	MinBirthDate               *time.Time
 	MaxBirthDate               *time.Time
 	NameSearch                 string
+	// UseRange selects LIMIT RangeLimit OFFSET RangeOffset instead of a page.
+	UseRange    bool
+	RangeOffset uint
+	RangeLimit  uint
 }
 
 // Add these new types
@@ -995,9 +999,20 @@ func (r *sqlRepository) ListStudents(ctx context.Context, limit, page uint, filt
 		baseQuery += " WHERE " + strings.Join(where, " AND ")
 	}
 
-	if limit > 0 {
-		baseQuery += " ORDER BY sp.last_name LIMIT ? OFFSET ?"
-		args = append(args, limit, limit*(page-1))
+	// last_name alone is not stable: students who share a surname would
+	// move between pages. id is stored as text, so cast it for numeric order.
+	baseQuery += " ORDER BY sp.last_name ASC, sp.first_name ASC, CAST(sp.id AS INTEGER) ASC"
+	switch {
+	case filters.UseRange:
+		baseQuery += " LIMIT ? OFFSET ?"
+		args = append(args, filters.RangeLimit, filters.RangeOffset)
+	case limit > 0:
+		var offset uint
+		if page > 1 {
+			offset = limit * (page - 1)
+		}
+		baseQuery += " LIMIT ? OFFSET ?"
+		args = append(args, limit, offset)
 	}
 
 	rows, err := r.db.QueryContext(ctx, baseQuery, args...)

@@ -15,6 +15,9 @@ func cardSheets(students []*student.ProjectedStudent, per int) [][]*student.Proj
 }
 
 func cardName(s *student.ProjectedStudent) string {
+	if s == nil {
+		return ""
+	}
 	return idcard.DisplayName(s.FirstName, s.LastName)
 }
 

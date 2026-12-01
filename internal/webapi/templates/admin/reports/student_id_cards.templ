@@ -17,10 +17,14 @@ type IDCardView struct {
 	LetterHref     string
 	Pagination     components.Pagination
 	ShowPagination bool
+	List           PrintList
 }
 
 templ StudentIDCards(v IDCardView) {
 	<div class="id-print">
+		if v.List.Show {
+			@bulkRoster(v.List)
+		}
 		<div class="id-toolbar">
 			<div>
 				<h1>Student ID cards</h1>
@@ -241,7 +245,7 @@ templ StudentIDCards(v IDCardView) {
 				text-decoration: none;
 			}
 			@media print {
-				.id-toolbar, .id-note, .id-pager, .id-empty { display: none !important; }
+				.id-toolbar, .id-note, .id-pager, .id-empty, .id-roster { display: none !important; }
 				.id-page { margin: 0 !important; box-shadow: none !important; }
 				.id-card { box-shadow: none; }
 				html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }

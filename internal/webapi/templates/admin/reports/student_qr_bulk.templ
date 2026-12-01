@@ -12,15 +12,20 @@ func base64Encode(b []byte) string {
     return base64.URLEncoding.WithPadding(base64.NoPadding).EncodeToString(b)
 }
 
-templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pagination components.Pagination, cardsHref string) {
+templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pagination components.Pagination, cardsHref string, list PrintList) {
     <div class="container mx-auto px-4 py-6 print:px-0 print:mx-0 print:w-full print:max-w-none print:py-0">
+        if list.Show {
+            @bulkRoster(list)
+        }
         <div class="mb-4 flex items-center justify-between print:hidden">
             <div>
                 <h1 class="text-2xl font-bold">Student QR Codes</h1>
                 <p class="text-sm text-gray-600">School: { schoolName }</p>
             </div>
             <div class="flex items-center gap-3">
-                @components.ItemCounter(pagination)
+                if !list.Show {
+                    @components.ItemCounter(pagination)
+                }
                 if cardsHref != "" {
                     <a href={ templ.SafeURL(cardsHref) } class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium border px-3 py-2 hover:bg-gray-50">
                         Print ID cards
@@ -76,9 +81,11 @@ templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pag
                     </div>
                 }
             </div>
-            <div class="mt-6 print:hidden">
-                @components.ItemCounter(pagination)
-            </div>
+            if !list.Show {
+                <div class="mt-6 print:hidden">
+                    @components.ItemCounter(pagination)
+                </div>
+            }
         }
 
         // Ensure exactly one printable page when up to 30 entries are provided

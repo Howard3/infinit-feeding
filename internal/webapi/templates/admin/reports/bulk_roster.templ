@@ -1,0 +1,136 @@
+package reportstempl
+
+import "fmt"
+
+templ bulkRoster(list PrintList) {
+	<div class="id-roster mb-6 rounded-lg border border-gray-200 bg-white p-4 print:hidden">
+		<div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+			<div>
+				<h2 class="text-lg font-semibold text-gray-900">Students</h2>
+				<p class="text-sm text-gray-600">{ list.SchoolName }</p>
+				<p class="mt-1 text-sm font-medium text-gray-800">{ list.showing() }</p>
+			</div>
+			<form method="get" action="/admin/reports/student-qr-bulk" class="flex flex-wrap items-end gap-2" hx-get="/admin/reports/student-qr-bulk" hx-trigger="submit, change from:select" hx-target="#content" hx-swap="innerHTML" hx-push-url="true">
+				for key, values := range list.Filters {
+					if key != "q" && key != "limit" && key != "page" && key != "batch" && key != "batch_from" && key != "batch_to" {
+						for _, value := range values {
+							<input type="hidden" name={ key } value={ value }/>
+						}
+					}
+				}
+				<input type="hidden" name="page" value="1"/>
+				<label class="text-xs text-gray-600">
+					Search
+					<input
+						type="search"
+						name="q"
+						value={ list.Query }
+						placeholder="Name or LRN"
+						class="mt-1 block w-48 rounded-md border border-gray-300 px-2 py-1 text-sm"
+					/>
+				</label>
+				<label class="text-xs text-gray-600">
+					Per page
+					<select name="limit" class="mt-1 block rounded-md border border-gray-300 px-2 py-1 text-sm">
+						<option value="15" selected?={ list.Window.PerPage == 15 }>15</option>
+						<option value="30" selected?={ list.Window.PerPage == 30 }>30</option>
+						<option value="60" selected?={ list.Window.PerPage == 60 }>60</option>
+						if list.Window.PerPage != 15 && list.Window.PerPage != 30 && list.Window.PerPage != 60 {
+							<option value={ fmt.Sprintf("%d", list.Window.PerPage) } selected>{ fmt.Sprintf("%d", list.Window.PerPage) }</option>
+						}
+					</select>
+				</label>
+				<button type="submit" class="rounded-md border px-3 py-1.5 text-sm hover:bg-gray-50">Apply</button>
+			</form>
+		</div>
+
+		if len(list.Roster) == 0 {
+			<p class="mt-4 text-sm text-gray-600">No students match this school and search.</p>
+		} else {
+			<div class="mt-4 overflow-x-auto">
+				<table class="min-w-full text-sm">
+					<thead>
+						<tr class="border-b text-left text-gray-500">
+							<th class="py-2 pr-3 font-medium">#</th>
+							<th class="py-2 pr-3 font-medium">Name</th>
+							<th class="py-2 pr-3 font-medium">LRN</th>
+						</tr>
+					</thead>
+					<tbody>
+						for i, s := range list.Roster {
+							<tr class="border-b border-gray-100">
+								<td class="py-2 pr-3 text-gray-500">{ fmt.Sprintf("%d", list.ordinal(i)) }</td>
+								<td class="py-2 pr-3 font-medium text-gray-900">{ rosterName(s) }</td>
+								<td class="py-2 pr-3 text-gray-700">{ s.StudentID }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+
+		<nav class="mt-4 flex flex-wrap items-center gap-2 text-sm" aria-label="Student pages">
+			if list.Window.Page <= 1 {
+				<span class="rounded border px-2 py-1 text-gray-400">First</span>
+				<span class="rounded border px-2 py-1 text-gray-400">Previous</span>
+			} else {
+				<a href={ templ.SafeURL(list.pageHref(1)) } hx-get={ list.pageHref(1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">First</a>
+				<a href={ templ.SafeURL(list.pageHref(list.Window.Page - 1)) } hx-get={ list.pageHref(list.Window.Page - 1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Previous</a>
+			}
+			<span class="px-2 text-gray-600">Page { fmt.Sprintf("%d", list.Window.Page) } of { fmt.Sprintf("%d", list.Window.Pages) }</span>
+			if list.Window.Pages == 0 || list.Window.Page >= list.Window.Pages {
+				<span class="rounded border px-2 py-1 text-gray-400">Next</span>
+				<span class="rounded border px-2 py-1 text-gray-400">Last</span>
+			} else {
+				<a href={ templ.SafeURL(list.pageHref(list.Window.Page + 1)) } hx-get={ list.pageHref(list.Window.Page + 1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Next</a>
+				<a href={ templ.SafeURL(list.pageHref(list.Window.Pages)) } hx-get={ list.pageHref(list.Window.Pages) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Last</a>
+			}
+		</nav>
+
+		<form method="get" action="/admin/reports/student-qr-bulk" class="batch-form" hx-get="/admin/reports/student-qr-bulk" hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true">
+			for key, values := range list.Filters {
+				if key != "batch" && key != "batch_from" && key != "batch_to" && key != "page" {
+					for _, value := range values {
+						<input type="hidden" name={ key } value={ value }/>
+					}
+				}
+			}
+			<input type="hidden" name="page" value={ fmt.Sprintf("%d", list.Window.Page) }/>
+			<div>
+				<p class="text-sm text-gray-800">{ list.batchSummary() }</p>
+				<div class="batch-row">
+					<label class="inline-flex items-center gap-1">
+						<input type="radio" name="batch" value="sheets" checked?={ list.Batch.Unit == "sheets" }/>
+						Sheets
+					</label>
+					<label class="inline-flex items-center gap-1">
+						<input type="radio" name="batch" value="students" checked?={ list.Batch.Unit == "students" }/>
+						Students
+					</label>
+					<label class="text-gray-600">
+						From
+						<input type="number" min="1" name="batch_from" value={ fmt.Sprintf("%d", list.Batch.From) } class="ml-1 w-20 rounded border border-gray-300 px-2 py-1"/>
+					</label>
+					<label class="text-gray-600">
+						To
+						<input type="number" min="1" name="batch_to" value={ fmt.Sprintf("%d", list.Batch.To) } class="ml-1 w-20 rounded border border-gray-300 px-2 py-1"/>
+					</label>
+					<button type="submit" class="rounded-md border px-3 py-1.5 hover:bg-gray-50">Update batch</button>
+					<a href={ templ.SafeURL(list.allHref()) } hx-get={ list.allHref() } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded-md border px-3 py-1.5 hover:bg-gray-50">Print all { fmt.Sprintf("%d", list.Batch.TotalStudents) }</a>
+				</div>
+			</div>
+		</form>
+	</div>
+	<style>
+		.id-roster { font-family: Roboto, "Helvetica Neue", Arial, sans-serif; color: #343433; }
+		.id-roster table { width: 100%; border-collapse: collapse; }
+		.id-roster th, .id-roster td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #eee; }
+		.id-roster nav { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 1rem; }
+		.id-roster form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+		.id-roster form.batch-form { display: block; width: 100%; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #f3f4f6; }
+		.id-roster .batch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
+		.id-roster input, .id-roster select, .id-roster button, .id-roster a { font: inherit; }
+		.id-roster input[type="search"], .id-roster input[type="number"], .id-roster select { border: 1px solid #d1d5db; border-radius: 0.375rem; padding: 0.25rem 0.5rem; }
+		.id-roster button, .id-roster a.rounded-md, .id-roster nav a, .id-roster nav span { border-radius: 0.375rem; }
+	</style>
+}

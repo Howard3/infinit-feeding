@@ -62,7 +62,7 @@ func TestIDCardRouteGate(t *testing.T) {
 		t.Fatalf("non-admin status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 
-	admin := httptest.NewRequest(http.MethodGet, "/admin/reports/student-qr-bulk?format=cards&paper=a4", nil)
+	admin := httptest.NewRequest(http.MethodGet, "/admin/reports/student-qr-bulk?format=cards&paper=a4&school_id=3&q=cruz", nil)
 	admin = admin.WithContext(context.WithValue(admin.Context(), clerk.ActiveSessionClaims, &clerk.SessionClaims{}))
 	admin = admin.WithContext(context.WithValue(admin.Context(), "roles", Roles{Admin: true, IsSignedIn: true}))
 	rec = httptest.NewRecorder()
