@@ -80,6 +80,51 @@ func TestStudentIDCardsMarkup(t *testing.T) {
 	if !strings.Contains(letter, "@page { size: letter; margin: 0; }") || !strings.Contains(letter, "width:215.90mm") {
 		t.Fatal("letter sheet is not sized for US Letter")
 	}
+	for _, want := range []string{
+		`font-family: "Roboto"`,
+		`--card-font: Roboto, "Helvetica Neue", Arial, sans-serif`,
+		"--card-red: #cb2129",
+		"--card-ink: #343433",
+		"Roboto-Bold.woff2",
+		"break-after: page",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("brand or print CSS missing %q", want)
+		}
+	}
+}
+
+func TestCardSheetsMatchPaper(t *testing.T) {
+	students := make([]*student.ProjectedStudent, 10)
+	for i := range students {
+		students[i] = &student.ProjectedStudent{
+			ID:        uint(i + 1),
+			FirstName: "niña",
+			LastName:  "peña",
+			StudentID: "1",
+			QRCode:    "abcdefghij",
+		}
+	}
+	a4 := renderCards(t, students, idcard.SheetLayout(idcard.PaperA4))
+	if got := strings.Count(a4, `class="id-page"`); got != 2 {
+		t.Fatalf("A4 sheets = %d, want 2 (9+1)", got)
+	}
+	if got := strings.Count(a4, `class="id-slot"`); got != 10 {
+		t.Fatalf("A4 cards = %d, want 10", got)
+	}
+	if !strings.Contains(a4, "NIÑA PEÑA") {
+		t.Fatal("unicode name was not uppercased on the card")
+	}
+
+	letterStudents := students[:7]
+	letterStudents[0].StudentID = ""
+	letter := renderCards(t, letterStudents, idcard.SheetLayout(idcard.PaperLetter))
+	if got := strings.Count(letter, `class="id-page"`); got != 2 {
+		t.Fatalf("Letter sheets = %d, want 2 (6+1)", got)
+	}
+	if !strings.Contains(letter, "id-lrn-missing") {
+		t.Fatal("empty LRN should keep the label and a placeholder")
+	}
 }
 
 func renderCards(t *testing.T, students []*student.ProjectedStudent, layout idcard.Layout) string {
@@ -158,6 +203,7 @@ func TestWriteCardSamples(t *testing.T) {
 	html = inlineQR(t, html)
 	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria", photoURI)
 	html = strings.ReplaceAll(html, "/static/img/iogf-logo.png", logoURI)
+	html = strings.ReplaceAll(html, "/static/fonts/roboto/", "fonts/")
 	page := "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>ID cards</title></head><body style=\"margin:0;background:#e5e7eb\">" + html + "</body></html>"
 	if err := os.WriteFile(dir+"/id-cards-a4.html", []byte(page), 0o644); err != nil {
 		t.Fatal(err)
@@ -166,6 +212,7 @@ func TestWriteCardSamples(t *testing.T) {
 	one := renderCards(t, students[:1], idcard.SheetLayout(idcard.PaperA4))
 	one = inlineQR(t, one)
 	one = strings.ReplaceAll(one, "/static/img/iogf-logo.png", logoURI)
+	one = strings.ReplaceAll(one, "/static/fonts/roboto/", "fonts/")
 	// Keep a single card, not the full empty A4 sheet, for the close-up.
 	start := strings.Index(one, `<div class="id-slot">`)
 	end := strings.Index(one, `</section>`)
@@ -180,8 +227,14 @@ func TestWriteCardSamples(t *testing.T) {
 	}
 	style := one[styleStart : styleEnd+len("</style>")]
 	singlePage := "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>ID card</title>" + style +
-		"</head><body style=\"margin:16px;background:#f3f4f6\">" + card + "</body></html>"
+		"</head><body style=\"margin:16px;background:#f3f4f6\"><div class=\"id-print\">" + card + "</div></body></html>"
 	if err := os.WriteFile(dir+"/id-card-single.html", []byte(singlePage), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir + "/fonts"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(dir+"/fonts", os.DirFS("../../../../../static/fonts/roboto")); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println("wrote samples to", dir)

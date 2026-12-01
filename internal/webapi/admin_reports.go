@@ -273,6 +273,10 @@ func (s *Server) exportStudentIDCards(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		schoolName, err = s.lookupSchoolName(r.Context(), id)
+		if err != nil {
+			s.errorPage(w, r, "Error fetching school", err)
+			return
+		}
 	default:
 		page := s.pageQuery(r)
 		limit := uint(layout.CardsPerPage)
@@ -317,20 +321,19 @@ func (s *Server) lookupSchoolName(ctx context.Context, id uint64) (string, error
 }
 
 func (s *Server) listAllStudents(ctx context.Context, opts ...student.ListOption) ([]*student.ProjectedStudent, error) {
+	const maxPages = 500
 	var all []*student.ProjectedStudent
-	page := uint(1)
-	for page < 500 {
+	for page := uint(1); page <= maxPages; page++ {
 		res, err := s.Services.StudentSvc.ListStudents(ctx, student.MaxPageSize, page, opts...)
 		if err != nil {
 			return nil, err
 		}
 		all = append(all, res.Students...)
 		if len(res.Students) == 0 || len(all) >= int(res.Count) || len(res.Students) < int(student.MaxPageSize) {
-			break
+			return all, nil
 		}
-		page++
 	}
-	return all, nil
+	return nil, fmt.Errorf("student list exceeded %d pages", maxPages)
 }
 
 func (s *Server) exportFeedingReport(w http.ResponseWriter, r *http.Request) {

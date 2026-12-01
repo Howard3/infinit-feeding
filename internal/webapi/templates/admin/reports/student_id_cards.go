@@ -2,6 +2,7 @@ package reportstempl
 
 import (
 	"fmt"
+	"net/url"
 
 	"geevly/internal/student"
 	"geevly/internal/webapi/idcard"
@@ -34,5 +35,5 @@ func qrSrc(code string) templ.SafeURL {
 }
 
 func photoSrc(id string) templ.SafeURL {
-	return templ.SafeURL("/student/profile/photo/" + id)
+	return templ.SafeURL("/student/profile/photo/" + url.PathEscape(id))
 }

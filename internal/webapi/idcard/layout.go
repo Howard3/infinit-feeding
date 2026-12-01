@@ -225,14 +225,14 @@ func wrapLines(name string, fontMM float64) int {
 func LRNFontMM(lrn string) float64 {
 	n := utf8.RuneCountInString(strings.TrimSpace(lrn))
 	if n <= 14 {
-		return 2.8
+		return 2.6
 	}
 	size := 36.0 / (float64(n+4) * nameWidthFactor)
 	if size < nameMinMM {
 		return nameMinMM
 	}
-	if size > 2.8 {
-		return 2.8
+	if size > 2.6 {
+		return 2.6
 	}
 	return size
 }

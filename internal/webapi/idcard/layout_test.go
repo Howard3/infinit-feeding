@@ -92,8 +92,14 @@ func TestDisplayNameAndFont(t *testing.T) {
 	if NameFontMM("") != nameMaxMM {
 		t.Fatal("empty name uses the display size")
 	}
-	if LRNFontMM("123456789012") != 2.8 {
+	if LRNFontMM("123456789012") != 2.6 {
 		t.Fatal("12-digit LRN stays at the mockup size")
+	}
+	if LRNFontMM("") != 2.6 {
+		t.Fatal("empty LRN keeps the label size")
+	}
+	if _, err := EncodeLookupQR("   ", 256); err == nil {
+		t.Fatal("blank lookup code must not encode")
 	}
 	if LRNFontMM(strings.Repeat("9", 40)) < 2.0 {
 		t.Fatal("long LRN still has a floor")
