@@ -38,6 +38,7 @@ func qrSrc(code string) templ.SafeURL {
 }
 
 func photoSrc(id string) templ.SafeURL {
-	// w=320 matches webapi.cardPhotoEdge. The photo route scales the JPEG.
-	return templ.SafeURL("/student/profile/photo/" + url.PathEscape(id) + "?w=320")
+	// w=320 matches webapi.cardPhotoEdge. v=2 bypasses a cached response
+	// from the first resize, which labeled non-JPEG bytes as image/jpeg.
+	return templ.SafeURL("/student/profile/photo/" + url.PathEscape(id) + "?w=320&v=2")
 }

@@ -19,15 +19,17 @@ func (s *Server) studentProfilePhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// TODO: don't assume the file is jpeg
-	// Card pages ask for ?w=320 so a phone does not download the camera original.
+	// Card pages ask for ?w=320. A resize that cannot decode the file
+	// (PNG, WebP, CMYK, a huge camera original) still returns the
+	// original bytes with their own content type.
+	body, contentType := bytes, sniffImageType(bytes)
 	if edge := photoEdge(r.URL.Query().Get("w")); edge > 0 {
-		bytes = fitJPEG(bytes, edge)
+		body, contentType = fitPhoto(bytes, edge)
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("Content-Length", strconv.Itoa(len(bytes)))
-	w.Write(bytes)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
 }
 
 func (s *Server) studentFeedingPhoto(w http.ResponseWriter, r *http.Request) {
