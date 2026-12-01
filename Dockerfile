@@ -1,5 +1,10 @@
-ARG GO_VERSION=1
+# Pin 1.25.5. The floating tag golang:1 moved to 1.26+ and rejects
+# go-libsql's cgo link (disallowed LTO section ".llvmbc").
+ARG GO_VERSION=1.25.5
 FROM golang:${GO_VERSION}-bookworm as builder
+
+# Stay on this image's Go. Do not download a newer toolchain.
+ENV GOTOOLCHAIN=local
 
 COPY ./scripts/setup_build_env.sh /tmp/setup_build_env.sh
 RUN chmod +x /tmp/setup_build_env.sh && /tmp/setup_build_env.sh
