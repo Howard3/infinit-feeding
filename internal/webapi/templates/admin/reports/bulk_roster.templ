@@ -218,15 +218,22 @@ templ printShell(list PrintList) {
 						return;
 					}
 					img.dataset.watched = "1";
-					var done = function (ok) {
-						if (!ok && img.getAttribute("data-kind") === "photo") img.dataset.state = "missing";
-						else img.dataset.state = ok ? "ok" : "error";
+					var finish = function (ok) {
+						// A load event wins even if an earlier complete check
+						// marked the photo missing. Hiding it with display:none
+						// before the bytes arrive cancels the fetch.
+						if (ok) img.dataset.state = "ok";
+						else if (img.getAttribute("data-kind") === "photo") img.dataset.state = "missing";
+						else img.dataset.state = "error";
 						showRetry(img);
 						refresh();
 					};
-					img.addEventListener("load", function () { done(img.naturalWidth > 0); });
-					img.addEventListener("error", function () { done(false); });
-					if (img.complete) done(img.naturalWidth > 0);
+					img.addEventListener("load", function () { finish(true); });
+					img.addEventListener("error", function () { finish(false); });
+					// Only a finished, decoded image is ready. complete with
+					// naturalWidth 0 is still in flight or not yet decoded,
+					// so it must not be counted as a failure.
+					if (img.complete && img.naturalWidth > 0) finish(true);
 				}
 				function announce(key, text) {
 					var live = document.getElementById("print-status-live");

@@ -382,7 +382,7 @@ func TestWriteCardSamples(t *testing.T) {
 	}
 	html := renderCards(t, students, idcard.SheetLayout(idcard.PaperA4))
 	html = inlineQR(t, html)
-	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria?w=320", photoURI)
+	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria?w=320&amp;v=2", photoURI)
 	html = strings.ReplaceAll(html, "/static/img/iogf-logo.png", logoURI)
 	html = strings.ReplaceAll(html, "/static/fonts/roboto/", "fonts/")
 	page := "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>ID cards</title></head><body style=\"margin:0;background:#e5e7eb\">" + html + "</body></html>"
