@@ -232,20 +232,29 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 	if perPage == 0 {
 		perPage = queryUint(q, "per_page")
 	}
+	reset := q.Get("batch_reset") == "1"
+	all := !reset && (q.Get("batch") == "all" || q.Get("print_all") == "1")
+	custom := !reset && !all && q.Get("custom") == "1"
+	var index, from, to uint
+	if !reset && !all {
+		if custom {
+			from = queryUint(q, "batch_from")
+			to = queryUint(q, "batch_to")
+		} else if idx := queryUint(q, "batch_index"); idx > 0 {
+			index = idx
+		}
+	}
+	batch := idcard.ResolveSelection(total, format, paper, index, from, to, all, custom)
 	window := idcard.WindowFor(s.pageQuery(r), perPage, total)
-	batch := idcard.ResolveBatch(
-		total,
-		idcard.StudentsPerSheet(format, paper),
-		q.Get("batch"),
-		queryUint(q, "batch_from"),
-		queryUint(q, "batch_to"),
-		q.Get("batch") == "all" || q.Get("print_all") == "1",
-	)
+	// Paging the list must not rebuild the preview. HTMX sends HX-Target.
+	rosterOnly := r.Header.Get("HX-Target") == "roster"
 
 	var roster, printed []*student.ProjectedStudent
 	if memory != nil || len(studentIDs) > 0 {
 		roster = sliceStudents(memory, window.From, window.To)
-		printed = sliceStudents(memory, batch.StudentFrom, batch.StudentTo)
+		if !rosterOnly {
+			printed = sliceStudents(memory, batch.StudentFrom, batch.StudentTo)
+		}
 	} else {
 		if window.From > 0 {
 			res, listErr := s.Services.StudentSvc.ListStudents(r.Context(), window.PerPage, window.Page, opts...)
@@ -255,7 +264,7 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 			}
 			roster = res.Students
 		}
-		if batch.Count > 0 {
+		if !rosterOnly && batch.Count > 0 {
 			res, listErr := s.Services.StudentSvc.ListStudentRange(r.Context(), batch.StudentFrom-1, batch.Count, opts...)
 			if listErr != nil {
 				s.errorPage(w, r, "Error fetching students", listErr)
@@ -268,6 +277,8 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 	filters := bulkFilterValues(schoolID, search, format, paper, batch, studentIDs, window.PerPage)
 	list := reportstempl.PrintList{
 		Show:       true,
+		Selected:   len(studentIDs) > 0,
+		Reset:      reset,
 		SchoolName: schoolName,
 		Query:      search,
 		Roster:     roster,
@@ -277,47 +288,63 @@ func (s *Server) renderBulkPrint(w http.ResponseWriter, r *http.Request) {
 		Format:     format,
 		Filters:    filters,
 	}
-	qrHref := filterHref(filters, func(v url.Values) {
+	list.QRHref = filterHref(filters, func(v url.Values) {
 		v.Del("format")
 		v.Del("paper")
-		v.Del("batch")
-		v.Del("batch_from")
-		v.Del("batch_to")
+		clearBatch(v)
+		v.Set("batch_reset", "1")
+		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
-	a4Href := filterHref(filters, func(v url.Values) {
+	list.A4Href = filterHref(filters, func(v url.Values) {
 		v.Set("format", "cards")
 		v.Set("paper", "a4")
-		v.Del("batch")
-		v.Del("batch_from")
-		v.Del("batch_to")
+		clearBatch(v)
+		v.Set("batch_reset", "1")
+		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
-	letterHref := filterHref(filters, func(v url.Values) {
+	list.LetterHref = filterHref(filters, func(v url.Values) {
 		v.Set("format", "cards")
 		v.Set("paper", "letter")
-		v.Del("batch")
-		v.Del("batch_from")
-		v.Del("batch_to")
+		clearBatch(v)
+		v.Set("batch_reset", "1")
+		v.Set("page", strconv.FormatUint(uint64(window.Page), 10))
 	})
+	s.writeBulkPrint(w, r, list, printed, layout)
+}
 
-	if format == idcard.FormatCards {
+// writeBulkPrint renders the full print page, or only the roster when the
+// list is paging. The fragment does not include the preview, so the browser
+// keeps the images it already fetched.
+func (s *Server) writeBulkPrint(w http.ResponseWriter, r *http.Request, list reportstempl.PrintList, printed []*student.ProjectedStudent, layout idcard.Layout) {
+	if r.Header.Get("HX-Target") == "roster" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := reportstempl.RosterFragment(list).Render(r.Context(), w); err != nil {
+			http.Error(w, "render failed", http.StatusInternalServerError)
+		}
+		return
+	}
+	if list.Format == idcard.FormatCards {
 		s.renderTempl(w, r, reportstempl.StudentIDCards(reportstempl.IDCardView{
 			Students:   printed,
-			SchoolName: schoolName,
+			SchoolName: list.SchoolName,
 			Layout:     layout,
-			QRHref:     qrHref,
-			A4Href:     a4Href,
-			LetterHref: letterHref,
+			QRHref:     list.QRHref,
+			A4Href:     list.A4Href,
+			LetterHref: list.LetterHref,
 			List:       list,
 		}))
 		return
 	}
+	s.renderTempl(w, r, reportstempl.StudentQRBulk(printed, list))
+}
 
-	pagination := components.NewPagination(window.Page, window.PerPage, window.Total)
-	pagination.URL = "/admin/reports/student-qr-bulk"
-	if enc := filters.Encode(); enc != "" {
-		pagination.URL += "?" + enc
-	}
-	s.renderTempl(w, r, reportstempl.StudentQRBulk(printed, schoolName, pagination, a4Href, list))
+func clearBatch(v url.Values) {
+	v.Del("batch")
+	v.Del("batch_index")
+	v.Del("batch_from")
+	v.Del("batch_to")
+	v.Del("custom")
+	v.Del("batch_reset")
 }
 
 func sliceStudents(all []*student.ProjectedStudent, from, to uint) []*student.ProjectedStudent {
@@ -368,13 +395,15 @@ func bulkFilterValues(schoolID, search string, format idcard.Format, paper idcar
 	if perPage > 0 {
 		v.Set("limit", strconv.FormatUint(uint64(perPage), 10))
 	}
-	switch batch.Unit {
-	case "all":
+	switch {
+	case batch.All:
 		v.Set("batch", "all")
-	case "sheets", "students":
-		v.Set("batch", batch.Unit)
-		v.Set("batch_from", strconv.FormatUint(uint64(batch.From), 10))
-		v.Set("batch_to", strconv.FormatUint(uint64(batch.To), 10))
+	case batch.Custom:
+		v.Set("custom", "1")
+		v.Set("batch_from", strconv.FormatUint(uint64(batch.SheetFrom), 10))
+		v.Set("batch_to", strconv.FormatUint(uint64(batch.SheetTo), 10))
+	case batch.Index > 0:
+		v.Set("batch_index", strconv.FormatUint(uint64(batch.Index), 10))
 	}
 	return v
 }

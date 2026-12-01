@@ -1,136 +1,447 @@
 package reportstempl
 
 import "fmt"
+import "geevly/internal/webapi/idcard"
 
-templ bulkRoster(list PrintList) {
-	<div class="id-roster mb-6 rounded-lg border border-gray-200 bg-white p-4 print:hidden">
-		<div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-			<div>
-				<h2 class="text-lg font-semibold text-gray-900">Students</h2>
-				<p class="text-sm text-gray-600">{ list.SchoolName }</p>
-				<p class="mt-1 text-sm font-medium text-gray-800">{ list.showing() }</p>
-			</div>
-			<form method="get" action="/admin/reports/student-qr-bulk" class="flex flex-wrap items-end gap-2" hx-get="/admin/reports/student-qr-bulk" hx-trigger="submit, change from:select" hx-target="#content" hx-swap="innerHTML" hx-push-url="true">
+templ formatLink(href string, label string, on bool) {
+	if on {
+		<a class="format-choice is-on" href={ templ.SafeURL(href) } aria-current="true" hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
+	} else {
+		<a class="format-choice" href={ templ.SafeURL(href) } hx-get={ href } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ label }</a>
+	}
+}
+
+templ printShell(list PrintList) {
+	<div class="print-job">
+		<header class="print-head print-ui">
+			<h1>{ list.heading() }</h1>
+			<p class="print-sub">{ list.subtitle() }</p>
+		</header>
+		<div class="print-switch print-ui" role="group" aria-label="Format and paper">
+			@formatLink(list.QRHref, "QR codes", list.Format != idcard.FormatCards)
+			@formatLink(list.A4Href, "ID cards · A4 (9 per sheet)", list.Format == idcard.FormatCards && list.Paper != idcard.PaperLetter)
+			@formatLink(list.LetterHref, "ID cards · Letter (6 per sheet)", list.Format == idcard.FormatCards && list.Paper == idcard.PaperLetter)
+		</div>
+		<section class="print-batch print-ui" aria-labelledby="batch-step">
+			<h2 id="batch-step">Step 1: Choose a batch</h2>
+			<p class="batch-summary">{ list.Batch.Summary() }</p>
+			if list.Reset {
+				<p class="batch-reset" role="status">{ list.Batch.ResetNotice() }</p>
+			}
+			<form id="batch-form" method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
 				for key, values := range list.Filters {
-					if key != "q" && key != "limit" && key != "page" && key != "batch" && key != "batch_from" && key != "batch_to" {
+					if key != "batch" && key != "batch_index" && key != "batch_from" && key != "batch_to" && key != "custom" && key != "batch_reset" && key != "page" {
 						for _, value := range values {
 							<input type="hidden" name={ key } value={ value }/>
 						}
 					}
 				}
-				<input type="hidden" name="page" value="1"/>
-				<label class="text-xs text-gray-600">
-					Search
-					<input
-						type="search"
-						name="q"
-						value={ list.Query }
-						placeholder="Name or LRN"
-						class="mt-1 block w-48 rounded-md border border-gray-300 px-2 py-1 text-sm"
-					/>
-				</label>
-				<label class="text-xs text-gray-600">
-					Per page
-					<select name="limit" class="mt-1 block rounded-md border border-gray-300 px-2 py-1 text-sm">
-						<option value="15" selected?={ list.Window.PerPage == 15 }>15</option>
-						<option value="30" selected?={ list.Window.PerPage == 30 }>30</option>
-						<option value="60" selected?={ list.Window.PerPage == 60 }>60</option>
-						if list.Window.PerPage != 15 && list.Window.PerPage != 30 && list.Window.PerPage != 60 {
-							<option value={ fmt.Sprintf("%d", list.Window.PerPage) } selected>{ fmt.Sprintf("%d", list.Window.PerPage) }</option>
-						}
-					</select>
-				</label>
-				<button type="submit" class="rounded-md border px-3 py-1.5 text-sm hover:bg-gray-50">Apply</button>
+				<input type="hidden" name="page" value={ fmt.Sprintf("%d", list.Window.Page) }/>
+				<fieldset>
+					<legend>{ list.Batch.Legend() }</legend>
+					if len(list.Batch.Choices) == 0 {
+						<p>No students to print.</p>
+					}
+					for _, choice := range list.Batch.Choices {
+						<label class="batch-choice">
+							<input type="radio" name="batch_index" value={ fmt.Sprintf("%d", choice.Index) } checked?={ list.Batch.Index == choice.Index && !list.Batch.Custom && !list.Batch.All } onchange="this.form.requestSubmit()"/>
+							{ choice.Label() }
+						</label>
+					}
+				</fieldset>
+				<noscript><button type="submit">Preview this batch</button></noscript>
 			</form>
-		</div>
-
-		if len(list.Roster) == 0 {
-			<p class="mt-4 text-sm text-gray-600">No students match this school and search.</p>
-		} else {
-			<div class="mt-4 overflow-x-auto">
-				<table class="min-w-full text-sm">
-					<thead>
-						<tr class="border-b text-left text-gray-500">
-							<th class="py-2 pr-3 font-medium">#</th>
-							<th class="py-2 pr-3 font-medium">Name</th>
-							<th class="py-2 pr-3 font-medium">LRN</th>
-						</tr>
-					</thead>
-					<tbody>
-						for i, s := range list.Roster {
-							<tr class="border-b border-gray-100">
-								<td class="py-2 pr-3 text-gray-500">{ fmt.Sprintf("%d", list.ordinal(i)) }</td>
-								<td class="py-2 pr-3 font-medium text-gray-900">{ rosterName(s) }</td>
-								<td class="py-2 pr-3 text-gray-700">{ s.StudentID }</td>
-							</tr>
+			<details class="custom-range" open?={ list.Batch.Custom }>
+				<summary>Custom sheet range</summary>
+				<form method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
+					for key, values := range list.Filters {
+						if key != "batch" && key != "batch_index" && key != "batch_from" && key != "batch_to" && key != "custom" && key != "batch_reset" && key != "page" {
+							for _, value := range values {
+								<input type="hidden" name={ key } value={ value }/>
+							}
 						}
-					</tbody>
-				</table>
-			</div>
-		}
-
-		<nav class="mt-4 flex flex-wrap items-center gap-2 text-sm" aria-label="Student pages">
-			if list.Window.Page <= 1 {
-				<span class="rounded border px-2 py-1 text-gray-400">First</span>
-				<span class="rounded border px-2 py-1 text-gray-400">Previous</span>
-			} else {
-				<a href={ templ.SafeURL(list.pageHref(1)) } hx-get={ list.pageHref(1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">First</a>
-				<a href={ templ.SafeURL(list.pageHref(list.Window.Page - 1)) } hx-get={ list.pageHref(list.Window.Page - 1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Previous</a>
+					}
+					<input type="hidden" name="page" value={ fmt.Sprintf("%d", list.Window.Page) }/>
+					<input type="hidden" name="custom" value="1"/>
+					<div class="range-row">
+						<label for="sheet-from">From sheet
+							<input id="sheet-from" name="batch_from" type="number" inputmode="numeric" min="1" value={ fmt.Sprintf("%d", list.Batch.SheetFrom) } data-per={ fmt.Sprintf("%d", list.Batch.PerSheet) } data-total={ fmt.Sprintf("%d", list.Batch.TotalStudents) }/>
+						</label>
+						<label for="sheet-to">To sheet
+							<input id="sheet-to" name="batch_to" type="number" inputmode="numeric" min="1" value={ fmt.Sprintf("%d", list.Batch.SheetTo) }/>
+						</label>
+						<span id="range-students" aria-live="polite">{ list.rangeText() }</span>
+						<button type="submit">Preview this range</button>
+					</div>
+				</form>
+				if list.Batch.Clamped {
+					<p class="clamp-note">{ list.Batch.ClampNotice() }</p>
+				}
+			</details>
+			<p id="print-status" role="status" class="print-readiness">Loading photos…</p>
+			<span id="preview-indicator" class="htmx-indicator">Loading preview…</span>
+			<button type="button" id="print-batch" class="print-go" disabled data-sheets={ fmt.Sprintf("%d", sheetSpan(list)) } data-empty?={ list.Batch.Count == 0 } onclick="window.print()">{ list.Batch.PrintLabel() }</button>
+			if list.Batch.TotalStudents > 0 && !list.Batch.All {
+				<p class="preview-all"><a href={ templ.SafeURL(list.allHref()) } hx-get={ list.allHref() } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ list.Batch.PreviewAllLabel() }</a></p>
 			}
-			<span class="px-2 text-gray-600">Page { fmt.Sprintf("%d", list.Window.Page) } of { fmt.Sprintf("%d", list.Window.Pages) }</span>
-			if list.Window.Pages == 0 || list.Window.Page >= list.Window.Pages {
-				<span class="rounded border px-2 py-1 text-gray-400">Next</span>
-				<span class="rounded border px-2 py-1 text-gray-400">Last</span>
-			} else {
-				<a href={ templ.SafeURL(list.pageHref(list.Window.Page + 1)) } hx-get={ list.pageHref(list.Window.Page + 1) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Next</a>
-				<a href={ templ.SafeURL(list.pageHref(list.Window.Pages)) } hx-get={ list.pageHref(list.Window.Pages) } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded border px-2 py-1 hover:bg-gray-50">Last</a>
+		</section>
+		<div class="print-list print-ui">
+			<h2 id="roster-heading" tabindex="-1">Step 2 (optional): Check the student list</h2>
+			<p id="roster-status" role="status">{ list.showing() }</p>
+			@rosterSection(list)
+		</div>
+		<div id="print-preview" class="print-preview" aria-busy="true">
+			{ children... }
+		</div>
+		<style>
+			.print-job {
+				--ink: #343433;
+				--red: #cb2129;
+				--line: #d1d5db;
+				font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+				color: var(--ink);
+				max-width: 1100px;
+				margin: 0 auto;
+				padding: 16px;
+				overflow-x: clip;
 			}
-		</nav>
+			.print-job h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; }
+			.print-job h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.3; }
+			.print-sub { margin: 4px 0 0; font-size: 16px; }
+			.print-switch { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+			.format-choice, .batch-choice, .print-job button, .print-job summary, .pager a, .pager span {
+				font: inherit;
+			}
+			.format-choice {
+				display: flex; align-items: center; min-height: 44px; padding: 8px 12px;
+				border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink);
+				background: #fff; font-size: 16px;
+			}
+			.format-choice.is-on { border-color: var(--red); color: var(--red); font-weight: 700; background: #fff5f5; }
+			.print-batch, .print-list, .print-preview { min-width: 0; max-width: 100%; }
+			.batch-summary, .batch-reset, .clamp-note, .print-readiness { font-size: 16px; margin: 8px 0; }
+			.batch-reset { font-weight: 700; }
+			.print-job fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 8px 12px; }
+			.print-job legend { font-size: 16px; font-weight: 700; padding: 0 4px; }
+			.batch-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 16px; padding: 8px 0; }
+			.custom-range { margin: 8px 0 12px; font-size: 16px; }
+			.custom-range summary { cursor: pointer; font-size: 16px; min-height: 44px; display: flex; align-items: center; }
+			.range-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 8px; }
+			.print-job label { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+			.print-job input, .print-job select {
+				font-family: inherit; font-size: 16px; color: var(--ink);
+				border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+				font-variant-numeric: tabular-nums;
+			}
+			.print-nums, .print-sub, .batch-summary, .print-readiness, .pager, caption, .batch-mark { font-variant-numeric: tabular-nums; }
+			.print-go {
+				display: inline-flex; align-items: center; justify-content: center;
+				width: 100%; min-height: 48px; margin-top: 8px;
+				background: var(--red); color: #fff; border: 0; border-radius: 8px;
+				font-size: 16px; font-weight: 700; cursor: pointer;
+			}
+			.print-go:disabled { background: #9ca3af; cursor: not-allowed; }
+			.preview-all { margin: 12px 0 0; font-size: 14px; }
+			.print-list { margin-top: 20px; }
+			.preview-all a { color: var(--ink); }
+			.htmx-indicator { display: none; font-size: 14px; }
+			.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+			.print-job :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+			#roster-heading:focus { outline: 2px solid var(--red); outline-offset: 2px; }
+			@media (pointer: coarse) {
+				.format-choice, .batch-choice, .print-job button, .print-job summary, .pager a, .pager .pager-end {
+					min-height: 44px; min-width: 44px;
+				}
+			}
+			@media (min-width: 960px) {
+				.print-job {
+					display: grid;
+					grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+					column-gap: 28px;
+					align-items: start;
+				}
+				.print-head, .print-switch { grid-column: 1 / -1; }
+				.print-switch { flex-direction: row; flex-wrap: wrap; }
+				.print-batch { grid-column: 1; grid-row: 3 / span 2; position: sticky; top: 12px; }
+				.print-list { grid-column: 2; grid-row: 3; }
+				.print-preview { grid-column: 2; grid-row: 4; }
+				.print-go { width: auto; min-width: 220px; }
+				.print-job input, .print-job select { font-size: 14px; }
+			}
+			@media print {
+				.print-ui, .asset-retry, .htmx-indicator { display: none !important; }
+				.print-job { max-width: none; margin: 0; padding: 0; overflow: visible; display: block; }
+				body.print-blocked #print-preview { display: none !important; }
+				body.print-blocked::before { content: "Images are still loading or failed. Retry, then print."; display: block; padding: 16px; }
+			}
+		</style>
+		<script>
+			(function () {
+				function sheetsWord(n) { return n === 1 ? "1 sheet" : n + " sheets"; }
+				var preview = document.getElementById("print-preview");
+				var button = document.getElementById("print-batch");
+				var status = document.getElementById("print-status");
+				function assets() {
+					if (!preview) return [];
+					return Array.prototype.slice.call(preview.querySelectorAll("img.print-asset, canvas.print-asset"));
+				}
+				function markGenerated() {
+					if (!preview) return;
+					preview.querySelectorAll(".qr-code canvas, .qr-code img").forEach(function (node) {
+						node.classList.add("print-asset");
+					});
+				}
+				function showRetry(img) {
+					var btn = img.parentElement && img.parentElement.querySelector(".asset-retry");
+					if (btn) btn.hidden = img.dataset.state !== "error";
+				}
+				function watch(img) {
+					if (img.dataset.watched === "1") return;
+					img.dataset.watched = "1";
+					if (img.tagName === "CANVAS") { img.dataset.state = "ok"; return; }
+					var done = function (ok) {
+						img.dataset.state = ok ? "ok" : "error";
+						showRetry(img);
+						refresh();
+					};
+					img.addEventListener("load", function () { done(img.naturalWidth > 0); });
+					img.addEventListener("error", function () { done(false); });
+					if (img.complete) done(img.naturalWidth > 0);
+				}
+				function refresh() {
+					markGenerated();
+					var imgs = assets();
+					imgs.forEach(watch);
+					var ready = 0, failed = 0;
+					imgs.forEach(function (img) {
+						if (img.dataset.state === "ok") ready++;
+						else if (img.dataset.state === "error") failed++;
+					});
+					if (!button || !status) return;
+					var n = Number(button.getAttribute("data-sheets") || "0");
+					if (button.getAttribute("data-empty") === "true" || button.hasAttribute("data-empty") && button.getAttribute("data-empty") !== "false") {
+						if (n === 0) {
+							status.textContent = "Nothing to print";
+							button.disabled = true;
+							if (preview) preview.setAttribute("aria-busy", "false");
+							return;
+						}
+					}
+					if (failed > 0) {
+						status.textContent = failed + (failed === 1 ? " image failed. Retry before printing." : " images failed. Retry before printing.");
+						button.disabled = true;
+						if (preview) preview.setAttribute("aria-busy", "false");
+						return;
+					}
+					if (ready < imgs.length) {
+						status.textContent = "Loading photos… " + ready + " of " + imgs.length + " ready";
+						button.disabled = true;
+						if (preview) preview.setAttribute("aria-busy", "true");
+						return;
+					}
+					status.textContent = "Ready to print: " + sheetsWord(n);
+					button.disabled = false;
+					if (preview) preview.setAttribute("aria-busy", "false");
+				}
+				function fitSheets() {
+					document.querySelectorAll(".sheet-clip").forEach(function (clip) {
+						var page = clip.querySelector(".id-page");
+						if (!page) return;
+						page.style.transform = "none";
+						var fullW = page.offsetWidth;
+						var fullH = page.offsetHeight;
+						var avail = clip.clientWidth;
+						if (!fullW || !avail) return;
+						var s = Math.min(1, avail / fullW);
+						page.style.transformOrigin = "top left";
+						page.style.transform = "scale(" + s + ")";
+						clip.style.height = Math.ceil(fullH * s) + "px";
+					});
+				}
+				if (preview) {
+					preview.addEventListener("click", function (e) {
+						var btn = e.target.closest && e.target.closest(".asset-retry");
+						if (!btn) return;
+						var img = btn.parentElement.querySelector("img.print-asset");
+						if (!img) return;
+						img.dataset.state = "";
+						btn.hidden = true;
+						var base = (img.getAttribute("src") || "").replace(/([?&])retry=\d+/, "").replace(/[?&]$/, "");
+						img.src = base + (base.indexOf("?") >= 0 ? "&" : "?") + "retry=" + Date.now();
+					});
+					if (window.MutationObserver) {
+						new MutationObserver(function () { refresh(); }).observe(preview, { childList: true, subtree: true });
+					}
+				}
+				var rangeFrom = document.getElementById("sheet-from");
+				var rangeTo = document.getElementById("sheet-to");
+				var rangeOut = document.getElementById("range-students");
+				function liveRange() {
+					if (!rangeFrom || !rangeTo || !rangeOut) return;
+					var per = Number(rangeFrom.getAttribute("data-per")) || 1;
+					var total = Number(rangeFrom.getAttribute("data-total")) || 0;
+					var from = Number(rangeFrom.value) || 1;
+					var to = Number(rangeTo.value) || from;
+					if (to < from) to = from;
+					var start = (from - 1) * per + 1;
+					var end = to * per;
+					if (end > total) end = total;
+					rangeOut.textContent = (total === 0 || start > total) ? "= no students" : "= students " + start + "–" + end;
+				}
+				if (rangeFrom && rangeTo) {
+					rangeFrom.addEventListener("input", liveRange);
+					rangeTo.addEventListener("input", liveRange);
+				}
+				if (!window.__printJobBound) {
+					window.__printJobBound = true;
+					document.addEventListener("click", function (ev) {
+						var a = ev.target.closest && ev.target.closest("a[id^='pager-']");
+						if (a && a.id) document.documentElement.setAttribute("data-print-focus", a.id);
+					});
+					document.addEventListener("htmx:afterSettle", function (ev) {
+						var target = ev.detail && ev.detail.target;
+						var id = document.documentElement.getAttribute("data-print-focus");
+						if (id && target && (target.id === "roster" || (target.querySelector && target.querySelector("#roster")))) {
+							var el = document.getElementById(id);
+							if (el && el.tagName === "A") el.focus();
+							else {
+								var heading = document.getElementById("roster-heading");
+								if (heading) heading.focus();
+							}
+							document.documentElement.removeAttribute("data-print-focus");
+						}
+						fitSheets();
+						refresh();
+					});
+					window.addEventListener("beforeprint", function () {
+						var b = document.getElementById("print-batch");
+						document.body.classList.toggle("print-blocked", !!(b && b.disabled));
+					});
+					window.addEventListener("afterprint", function () { document.body.classList.remove("print-blocked"); });
+					window.addEventListener("resize", fitSheets);
+				}
+				fitSheets();
+				refresh();
+			})();
+		</script>
+	</div>
+}
 
-		<form method="get" action="/admin/reports/student-qr-bulk" class="batch-form" hx-get="/admin/reports/student-qr-bulk" hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true">
+func sheetSpan(list PrintList) uint {
+	if list.Batch.SheetFrom == 0 || list.Batch.SheetTo < list.Batch.SheetFrom {
+		return 0
+	}
+	return list.Batch.SheetTo - list.Batch.SheetFrom + 1
+}
+
+templ RosterFragment(list PrintList) {
+	@rosterSection(list)
+	<p id="roster-status" role="status" hx-swap-oob="true">{ list.showing() }</p>
+}
+
+templ rosterSection(list PrintList) {
+	<section id="roster" aria-labelledby="roster-heading">
+		<span id="roster-indicator" class="htmx-indicator">Loading list…</span>
+		<form role="search" method="get" action={ bulkPrintPath } hx-get={ bulkPrintPath } hx-trigger="submit" hx-target="#content" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#preview-indicator" hx-disabled-elt="this" hx-sync="this:replace">
 			for key, values := range list.Filters {
-				if key != "batch" && key != "batch_from" && key != "batch_to" && key != "page" {
+				if key != "q" && key != "limit" && key != "page" && key != "batch" && key != "batch_index" && key != "batch_from" && key != "batch_to" && key != "custom" && key != "batch_reset" {
 					for _, value := range values {
 						<input type="hidden" name={ key } value={ value }/>
 					}
 				}
 			}
-			<input type="hidden" name="page" value={ fmt.Sprintf("%d", list.Window.Page) }/>
-			<div>
-				<p class="text-sm text-gray-800">{ list.batchSummary() }</p>
-				<div class="batch-row">
-					<label class="inline-flex items-center gap-1">
-						<input type="radio" name="batch" value="sheets" checked?={ list.Batch.Unit == "sheets" }/>
-						Sheets
-					</label>
-					<label class="inline-flex items-center gap-1">
-						<input type="radio" name="batch" value="students" checked?={ list.Batch.Unit == "students" }/>
-						Students
-					</label>
-					<label class="text-gray-600">
-						From
-						<input type="number" min="1" name="batch_from" value={ fmt.Sprintf("%d", list.Batch.From) } class="ml-1 w-20 rounded border border-gray-300 px-2 py-1"/>
-					</label>
-					<label class="text-gray-600">
-						To
-						<input type="number" min="1" name="batch_to" value={ fmt.Sprintf("%d", list.Batch.To) } class="ml-1 w-20 rounded border border-gray-300 px-2 py-1"/>
-					</label>
-					<button type="submit" class="rounded-md border px-3 py-1.5 hover:bg-gray-50">Update batch</button>
-					<a href={ templ.SafeURL(list.allHref()) } hx-get={ list.allHref() } hx-target="#content" hx-swap="innerHTML" hx-push-url="true" class="rounded-md border px-3 py-1.5 hover:bg-gray-50">Print all { fmt.Sprintf("%d", list.Batch.TotalStudents) }</a>
-				</div>
-			</div>
+			<input type="hidden" name="page" value="1"/>
+			<input type="hidden" name="batch_reset" value="1"/>
+			<label for="roster-q">Search
+				<input id="roster-q" type="search" name="q" value={ list.Query } placeholder="Name or LRN"/>
+			</label>
+			<label for="roster-limit">Rows per page
+				<select id="roster-limit" name="limit">
+					<option value="15" selected?={ list.Window.PerPage == 15 }>15</option>
+					<option value="30" selected?={ list.Window.PerPage == 30 }>30</option>
+					<option value="60" selected?={ list.Window.PerPage == 60 }>60</option>
+					if list.Window.PerPage != 15 && list.Window.PerPage != 30 && list.Window.PerPage != 60 {
+						<option value={ fmt.Sprintf("%d", list.Window.PerPage) } selected>{ fmt.Sprintf("%d", list.Window.PerPage) }</option>
+					}
+				</select>
+			</label>
+			<button type="submit">Search</button>
 		</form>
-	</div>
-	<style>
-		.id-roster { font-family: Roboto, "Helvetica Neue", Arial, sans-serif; color: #343433; }
-		.id-roster table { width: 100%; border-collapse: collapse; }
-		.id-roster th, .id-roster td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #eee; }
-		.id-roster nav { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 1rem; }
-		.id-roster form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
-		.id-roster form.batch-form { display: block; width: 100%; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #f3f4f6; }
-		.id-roster .batch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
-		.id-roster input, .id-roster select, .id-roster button, .id-roster a { font: inherit; }
-		.id-roster input[type="search"], .id-roster input[type="number"], .id-roster select { border: 1px solid #d1d5db; border-radius: 0.375rem; padding: 0.25rem 0.5rem; }
-		.id-roster button, .id-roster a.rounded-md, .id-roster nav a, .id-roster nav span { border-radius: 0.375rem; }
-	</style>
+		if len(list.Roster) == 0 {
+			<p>No students match this school and search.</p>
+		} else {
+			<table>
+				<caption>{ list.caption() }</caption>
+				<thead>
+					<tr>
+						<th scope="col">No.</th>
+						<th scope="col">Name</th>
+						<th scope="col">LRN</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range list.rows() {
+						if row.NewSheet {
+							<tr>
+								<th colspan="3" scope="rowgroup">{ row.SheetText }</th>
+							</tr>
+						}
+						<tr>
+							<th scope="row">
+								{ fmt.Sprintf("%d", row.No) }
+								if row.InBatch {
+									<span class="batch-mark">In batch</span>
+								}
+							</th>
+							<td>{ row.Name }</td>
+							<td>{ row.LRN }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+		<nav class="pager" aria-label="Student pages">
+			if list.Window.Page <= 1 {
+				<span id="pager-prev" class="pager-end" aria-disabled="true">‹ Previous</span>
+			} else {
+				<a id="pager-prev" href={ templ.SafeURL(list.pageHref(list.Window.Page - 1)) } hx-get={ list.pageHref(list.Window.Page - 1) } hx-target="#roster" hx-select="#roster" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#roster-indicator" hx-disabled-elt="this" hx-sync="this:replace">‹ Previous</a>
+			}
+			<span class="pager-compact">Page { fmt.Sprintf("%d", list.Window.Page) } of { fmt.Sprintf("%d", list.Window.Pages) }</span>
+			for _, tok := range list.pagerTokens() {
+				if tok == 0 {
+					<span class="pager-pages" aria-hidden="true">…</span>
+				} else if uint(tok) == list.Window.Page {
+					<a id={ fmt.Sprintf("pager-page-%d", tok) } class="pager-pages" href={ templ.SafeURL(list.pageHref(uint(tok))) } aria-current="page" hx-get={ list.pageHref(uint(tok)) } hx-target="#roster" hx-select="#roster" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#roster-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ fmt.Sprintf("%d", tok) }</a>
+				} else {
+					<a id={ fmt.Sprintf("pager-page-%d", tok) } class="pager-pages" href={ templ.SafeURL(list.pageHref(uint(tok))) } hx-get={ list.pageHref(uint(tok)) } hx-target="#roster" hx-select="#roster" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#roster-indicator" hx-disabled-elt="this" hx-sync="this:replace">{ fmt.Sprintf("%d", tok) }</a>
+				}
+			}
+			if list.Window.Pages == 0 || list.Window.Page >= list.Window.Pages {
+				<span id="pager-next" class="pager-end" aria-disabled="true">Next ›</span>
+			} else {
+				<a id="pager-next" href={ templ.SafeURL(list.pageHref(list.Window.Page + 1)) } hx-get={ list.pageHref(list.Window.Page + 1) } hx-target="#roster" hx-select="#roster" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#roster-indicator" hx-disabled-elt="this" hx-sync="this:replace">Next ›</a>
+			}
+		</nav>
+		<style>
+			#roster table { width: 100%; border-collapse: collapse; font-size: 16px; }
+			#roster th, #roster td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+			#roster caption { caption-side: bottom; text-align: left; font-size: 14px; padding-top: 8px; }
+			#roster th[scope="rowgroup"] { background: #f7f7f7; font-size: 14px; }
+			.batch-mark { display: inline-block; margin-left: 6px; border: 1px solid #343433; border-radius: 4px; padding: 0 4px; font-size: 14px; font-weight: 700; }
+			#roster tr:has(.batch-mark) { box-shadow: inset 3px 0 0 #cb2129; }
+			#roster form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; max-width: 100%; }
+			#roster form label { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+			#roster input, #roster select, #roster button { box-sizing: border-box; max-width: 100%; }
+			#roster input[type="search"], #roster select { width: 100%; }
+			.pager { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; font-size: 16px; }
+			.pager a, .pager .pager-end { display: inline-flex; align-items: center; justify-content: center; padding: 8px; text-decoration: none; color: #343433; }
+			.pager .pager-end { color: #6b7280; }
+			.pager-pages { display: none; }
+			.pager-compact { display: inline; }
+			@media (min-width: 960px) {
+				.pager-pages { display: inline-flex; }
+				.pager-compact { display: none; }
+			}
+		</style>
+	</section>
 }

@@ -21,40 +21,29 @@ type IDCardView struct {
 }
 
 templ StudentIDCards(v IDCardView) {
-	<div class="id-print">
-		if v.List.Show {
-			@bulkRoster(v.List)
+	if v.List.Show {
+		@printShell(v.List) {
+			@cardSheetBody(v)
 		}
-		<div class="id-toolbar">
-			<div>
-				<h1>Student ID cards</h1>
-				<p>
-					{ v.SchoolName }
-					if len(v.Students) == 1 {
-						<span> · 1 card</span>
-					} else {
-						<span> · { fmt.Sprintf("%d", len(v.Students)) } cards</span>
-					}
-					<span> · { fmt.Sprintf("%d", v.Layout.CardsPerPage) } per { v.Layout.PageSizeCSS() } sheet · 54mm × 85mm</span>
-				</p>
-			</div>
-			<div class="id-actions">
-				<a class={ paperLinkClass(v.Layout.Paper == idcard.PaperA4) } href={ templ.SafeURL(v.A4Href) }>A4</a>
-				<a class={ paperLinkClass(v.Layout.Paper == idcard.PaperLetter) } href={ templ.SafeURL(v.LetterHref) }>Letter</a>
-				<a class="id-btn" href={ templ.SafeURL(v.QRHref) }>QR codes only</a>
-				<button type="button" class="id-btn id-btn-primary" onclick="window.print()">Print</button>
-			</div>
-		</div>
-		<p class="id-note">Print at 100% scale with headers and footers turned off. Each card is a portrait CR80 (54mm wide × 85mm tall). Crop on the corner marks.</p>
+	} else {
+		@cardSheetBody(v)
+	}
+}
+
+templ cardSheetBody(v IDCardView) {
+	<div class="id-print">
+		<p class="id-note print-ui">Print at 100% scale with headers and footers turned off. Each card is a portrait CR80 (54mm wide × 85mm tall). Crop on the corner marks.</p>
 		if len(v.Students) == 0 {
 			<p class="id-empty">No students found for the selected criteria.</p>
 		} else {
 			for _, sheet := range cardSheets(v.Students, v.Layout.CardsPerPage) {
+				<div class="sheet-clip">
 				<section class="id-page" style={ pageCSS(v.Layout) }>
 					for _, s := range sheet {
 						@studentIDCard(s)
 					}
 				</section>
+				</div>
 			}
 		}
 		if v.ShowPagination {
@@ -93,6 +82,7 @@ templ StudentIDCards(v IDCardView) {
 			.id-paper-on { background: #fef2f2; border-color: var(--card-red); color: var(--card-red); font-weight: 700; }
 			.id-note, .id-empty { color: #4b5563; font-size: 13px; margin: 0 0 12px; }
 			.id-pager { margin-top: 16px; }
+			.sheet-clip { width: 100%; max-width: 100%; overflow: hidden; position: relative; }
 			.id-page {
 				box-sizing: border-box;
 				display: grid;
@@ -180,6 +170,7 @@ templ StudentIDCards(v IDCardView) {
 				z-index: 1;
 			}
 			.id-photo-fallback { display: flex; flex-direction: column; align-items: center; gap: 0.6mm; color: #9ca3af; }
+			.id-photo:has(img.print-asset[data-state="ok"]) .id-photo-fallback { display: none; }
 			.id-photo-fallback svg { width: 8mm; height: 8mm; display: block; }
 			.id-photo-fallback span { font-size: 2.4mm; line-height: 1; }
 			.id-name {
@@ -228,6 +219,14 @@ templ StudentIDCards(v IDCardView) {
 				image-rendering: pixelated;
 				image-rendering: crisp-edges;
 			}
+			.asset { position: relative; display: inline-flex; max-width: 100%; }
+			.asset-retry {
+				position: absolute; inset: 0; margin: auto; width: max-content; max-width: 100%;
+				min-height: 32px; padding: 4px 8px; font-size: 14px; background: #fff; color: #cb2129;
+				border: 1px solid #cb2129; border-radius: 4px; cursor: pointer;
+			}
+			.asset-retry[hidden] { display: none !important; }
+			img.print-asset[data-state="error"] { visibility: hidden; }
 			.id-qr-missing {
 				width: 26mm;
 				height: 26mm;
@@ -245,8 +244,9 @@ templ StudentIDCards(v IDCardView) {
 				text-decoration: none;
 			}
 			@media print {
-				.id-toolbar, .id-note, .id-pager, .id-empty, .id-roster { display: none !important; }
-				.id-page { margin: 0 !important; box-shadow: none !important; }
+				.id-toolbar, .id-note, .id-pager, .id-empty, .id-roster, .print-ui { display: none !important; }
+				.sheet-clip { overflow: visible !important; height: auto !important; }
+				.id-page { margin: 0 !important; box-shadow: none !important; position: static !important; transform: none !important; }
 				.id-card { box-shadow: none; }
 				html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
 				* { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -284,12 +284,18 @@ templ studentIDCard(s *student.ProjectedStudent) {
 			</svg>
 			<div class="id-body">
 				<div class="id-logo">
-					<img src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
+					<span class="asset">
+						<img class="print-asset" src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
+						<button type="button" class="asset-retry" hidden>Retry logo</button>
+					</span>
 				</div>
 				<div class="id-program">FEEDING PROGRAM</div>
 				<div class="id-photo">
 					if s.ProfilePhotoID != "" {
-						<img src={ photoSrc(s.ProfilePhotoID) } alt={ cardName(s) } onerror="this.remove()"/>
+						<span class="asset">
+							<img class="print-asset" src={ photoSrc(s.ProfilePhotoID) } alt={ cardName(s) }/>
+							<button type="button" class="asset-retry" hidden>Retry photo</button>
+						</span>
 					}
 					<div class="id-photo-fallback">
 						<svg viewBox="0 0 64 64" aria-hidden="true">
@@ -310,7 +316,10 @@ templ studentIDCard(s *student.ProjectedStudent) {
 				</div>
 				<div class="id-qr">
 					if s.QRCode != "" {
-						<img src={ qrSrc(s.QRCode) } alt="Student QR code"/>
+						<span class="asset">
+							<img class="print-asset" src={ qrSrc(s.QRCode) } alt="Student QR code"/>
+							<button type="button" class="asset-retry" hidden>Retry QR code</button>
+						</span>
 					} else {
 						<a
 							class="id-qr-missing"
