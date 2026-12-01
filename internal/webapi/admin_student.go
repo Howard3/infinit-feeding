@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"geevly/internal/student"
+	"geevly/internal/webapi/idcard"
 	studenttempl "geevly/internal/webapi/templates/admin/student"
 	templates "geevly/internal/webapi/templates/admin/student"
 	components "geevly/internal/webapi/templates/components"
@@ -18,9 +19,20 @@ import (
 	vex "github.com/Howard3/valueextractor"
 	"github.com/go-chi/chi/v5"
 	"google.golang.org/protobuf/proto"
-
-	qrcode "github.com/skip2/go-qrcode"
 )
+
+// qrPixelSize keeps the historical 256px PNG unless the caller asks for a
+// print-resolution image. Out-of-range values fall back rather than erroring.
+func qrPixelSize(raw string) int {
+	if raw == "" {
+		return idcard.ScreenQRPixels
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 64 || n > 1024 {
+		return idcard.ScreenQRPixels
+	}
+	return n
+}
 
 func (s *Server) studentAdminRoutes(r chi.Router) {
 	r.Get("/", s.adminListStudents)
@@ -380,7 +392,7 @@ func (s *Server) adminQRCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	png, err := qrcode.Encode(string(decoded), qrcode.Highest, 256)
+	png, err := idcard.EncodeLookupQR(string(decoded), qrPixelSize(r.URL.Query().Get("size")))
 	if err != nil {
 		s.errorPage(w, r, "Error generating QR code", err)
 		return

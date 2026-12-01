@@ -160,7 +160,7 @@ func (s *Server) pageQuery(r *http.Request) uint {
 	}
 
 	page, err := strconv.ParseUint(sPage, 10, 32)
-	if err != nil {
+	if err != nil || page == 0 {
 		return 1
 	}
 

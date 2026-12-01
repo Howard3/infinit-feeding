@@ -464,6 +464,18 @@ templ codeSection(p ViewParams, isDeleted bool) {
 				}
 			</div>
 		</div>
+		if !isDeleted {
+			<div class="flex items-center justify-center w-full px-3 pb-3">
+				<a
+					class="inline-flex items-center justify-center whitespace-nowrap text-sm font-medium border border-input bg-background hover:bg-accent h-9 rounded-md px-3"
+					href={ templ.SafeURL(fmt.Sprintf("/admin/reports/student-qr-bulk?format=cards&paper=a4&student_ids[]=%d", p.ID)) }
+					target="_blank"
+					rel="noopener"
+				>
+					Print ID card
+				</a>
+			</div>
+		}
 		if isDeleted {
 			<div class="flex items-center justify-center gap-2 w-full p-3">
 				<span class="text-sm text-gray-500">Code actions disabled for deleted student</span>

@@ -12,7 +12,7 @@ func base64Encode(b []byte) string {
     return base64.URLEncoding.WithPadding(base64.NoPadding).EncodeToString(b)
 }
 
-templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pagination components.Pagination) {
+templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pagination components.Pagination, cardsHref string) {
     <div class="container mx-auto px-4 py-6 print:px-0 print:mx-0 print:w-full print:max-w-none print:py-0">
         <div class="mb-4 flex items-center justify-between print:hidden">
             <div>
@@ -21,6 +21,11 @@ templ StudentQRBulk(students []*student.ProjectedStudent, schoolName string, pag
             </div>
             <div class="flex items-center gap-3">
                 @components.ItemCounter(pagination)
+                if cardsHref != "" {
+                    <a href={ templ.SafeURL(cardsHref) } class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium border px-3 py-2 hover:bg-gray-50">
+                        Print ID cards
+                    </a>
+                }
                 <button onclick="window.print()" class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium border px-3 py-2 hover:bg-gray-50">
                     Print
                 </button>

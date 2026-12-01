@@ -1,0 +1,320 @@
+package reportstempl
+
+import (
+	"fmt"
+	"geevly/internal/student"
+	"geevly/internal/webapi/idcard"
+	components "geevly/internal/webapi/templates/components"
+)
+
+// IDCardView is the printable CR80 sheet for one school or one selection.
+type IDCardView struct {
+	Students       []*student.ProjectedStudent
+	SchoolName     string
+	Layout         idcard.Layout
+	QRHref         string
+	A4Href         string
+	LetterHref     string
+	Pagination     components.Pagination
+	ShowPagination bool
+}
+
+templ StudentIDCards(v IDCardView) {
+	<div class="id-print">
+		<div class="id-toolbar">
+			<div>
+				<h1>Student ID cards</h1>
+				<p>
+					{ v.SchoolName }
+					if len(v.Students) == 1 {
+						<span> · 1 card</span>
+					} else {
+						<span> · { fmt.Sprintf("%d", len(v.Students)) } cards</span>
+					}
+					<span> · { fmt.Sprintf("%d", v.Layout.CardsPerPage) } per { v.Layout.PageSizeCSS() } sheet · 54mm × 85mm</span>
+				</p>
+			</div>
+			<div class="id-actions">
+				<a class={ paperLinkClass(v.Layout.Paper == idcard.PaperA4) } href={ templ.SafeURL(v.A4Href) }>A4</a>
+				<a class={ paperLinkClass(v.Layout.Paper == idcard.PaperLetter) } href={ templ.SafeURL(v.LetterHref) }>Letter</a>
+				<a class="id-btn" href={ templ.SafeURL(v.QRHref) }>QR codes only</a>
+				<button type="button" class="id-btn id-btn-primary" onclick="window.print()">Print</button>
+			</div>
+		</div>
+		<p class="id-note">Print at 100% scale with headers and footers turned off. Each card is a portrait CR80 (54mm wide × 85mm tall). Crop on the corner marks.</p>
+		if len(v.Students) == 0 {
+			<p class="id-empty">No students found for the selected criteria.</p>
+		} else {
+			for _, sheet := range cardSheets(v.Students, v.Layout.CardsPerPage) {
+				<section class="id-page" style={ pageCSS(v.Layout) }>
+					for _, s := range sheet {
+						@studentIDCard(s)
+					}
+				</section>
+			}
+		}
+		if v.ShowPagination {
+			<div class="id-pager">
+				@components.ItemCounter(v.Pagination)
+			</div>
+		}
+		<style>
+			/* Brand type and colour. Change --card-font / the @font-face
+			   files when a new family is supplied. Do not re-typeset the logo. */
+			@font-face { font-family: "Roboto"; src: url("/static/fonts/roboto/Roboto-Light.woff2") format("woff2"); font-weight: 300; font-style: normal; font-display: block; }
+			@font-face { font-family: "Roboto"; src: url("/static/fonts/roboto/Roboto-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+			@font-face { font-family: "Roboto"; src: url("/static/fonts/roboto/Roboto-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: block; }
+			@font-face { font-family: "Roboto"; src: url("/static/fonts/roboto/Roboto-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: block; }
+			@font-face { font-family: "Roboto"; src: url("/static/fonts/roboto/Roboto-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; font-display: block; }
+			.id-print {
+				--card-font: Roboto, "Helvetica Neue", Arial, sans-serif;
+				--card-red: #cb2129;
+				--card-ink: #343433;
+				--card-white: #ffffff;
+				--card-program-size: 2.6mm;
+				--card-program-weight: 700;
+				--card-program-tracking: 0.14mm;
+				--card-name-weight: 900;
+				--card-name-tracking: 0.03mm;
+				--card-lrn-weight: 700;
+				font-family: var(--card-font);
+				color: var(--card-ink);
+			}
+			.id-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+			.id-toolbar h1 { margin: 0; font-size: 22px; line-height: 1.2; }
+			.id-toolbar p { margin: 4px 0 0; color: #4b5563; font-size: 14px; }
+			.id-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+			.id-btn, .id-paper { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #d1d5db; background: #fff; color: #111827; border-radius: 6px; padding: 6px 10px; font-size: 14px; text-decoration: none; cursor: pointer; }
+			.id-btn-primary { background: #111827; color: #fff; border-color: #111827; }
+			.id-paper-on { background: #fef2f2; border-color: var(--card-red); color: var(--card-red); font-weight: 700; }
+			.id-note, .id-empty { color: #4b5563; font-size: 13px; margin: 0 0 12px; }
+			.id-pager { margin-top: 16px; }
+			.id-page {
+				box-sizing: border-box;
+				display: grid;
+				justify-content: center;
+				align-content: start;
+				background: var(--card-white);
+				margin: 0 auto 8mm;
+				box-shadow: 0 1mm 3mm rgba(0,0,0,.12);
+				break-after: page;
+				page-break-after: always;
+			}
+			.id-page:last-of-type {
+				break-after: auto;
+				page-break-after: auto;
+			}
+			.id-slot { position: relative; width: 54mm; height: 85mm; }
+			.crop { position: absolute; width: 2mm; height: 2mm; }
+			.crop-tl { left: -2.6mm; top: -2.6mm; border-top: 0.25mm solid #222; border-left: 0.25mm solid #222; }
+			.crop-tr { right: -2.6mm; top: -2.6mm; border-top: 0.25mm solid #222; border-right: 0.25mm solid #222; }
+			.crop-bl { left: -2.6mm; bottom: -2.6mm; border-bottom: 0.25mm solid #222; border-left: 0.25mm solid #222; }
+			.crop-br { right: -2.6mm; bottom: -2.6mm; border-bottom: 0.25mm solid #222; border-right: 0.25mm solid #222; }
+			.id-card {
+				width: 54mm;
+				height: 85mm;
+				position: relative;
+				background: var(--card-white);
+				border-radius: 3.2mm;
+				overflow: hidden;
+				box-sizing: border-box;
+				border: 0.2mm solid #e5e7eb;
+				break-inside: avoid;
+				page-break-inside: avoid;
+			}
+			.id-bands { position: absolute; inset: 0; width: 100%; height: 100%; }
+			.id-body {
+				position: relative;
+				z-index: 1;
+				height: 100%;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				padding: 2.2mm 6mm 1.6mm;
+				box-sizing: border-box;
+			}
+			.id-logo {
+				width: 30mm;
+				height: 11.35mm;
+				margin: 0.6mm auto 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+			.id-logo img { width: 100%; height: 100%; object-fit: contain; object-position: center; display: block; }
+			.id-program {
+				margin: 1.1mm 0 0;
+				color: var(--card-red);
+				font-family: var(--card-font);
+				font-weight: var(--card-program-weight);
+				font-size: var(--card-program-size);
+				letter-spacing: var(--card-program-tracking);
+				line-height: 1.1;
+				white-space: nowrap;
+				text-align: center;
+			}
+			.id-photo {
+				position: relative;
+				width: 22mm;
+				height: 24mm;
+				margin-top: 1.6mm;
+				border: 0.45mm solid var(--card-red);
+				background: #f3f4f6;
+				overflow: hidden;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: center;
+				flex: 0 0 auto;
+			}
+			.id-photo img {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				object-fit: cover;
+				z-index: 1;
+			}
+			.id-photo-fallback { display: flex; flex-direction: column; align-items: center; gap: 0.6mm; color: #9ca3af; }
+			.id-photo-fallback svg { width: 8mm; height: 8mm; display: block; }
+			.id-photo-fallback span { font-size: 2.4mm; line-height: 1; }
+			.id-name {
+				margin-top: 1.6mm;
+				width: 40mm;
+				max-height: 9.6mm;
+				overflow: hidden;
+				text-align: center;
+				font-family: var(--card-font);
+				font-weight: var(--card-name-weight);
+				letter-spacing: var(--card-name-tracking);
+				line-height: 1.05;
+				color: var(--card-ink);
+				display: -webkit-box;
+				-webkit-line-clamp: 3;
+				-webkit-box-orient: vertical;
+				overflow-wrap: anywhere;
+				word-break: break-word;
+			}
+			.id-lrn {
+				margin-top: 0.8mm;
+				font-family: var(--card-font);
+				font-weight: var(--card-lrn-weight);
+				letter-spacing: 0.02mm;
+				line-height: 1.1;
+				max-width: 40mm;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				text-align: center;
+				color: var(--card-ink);
+			}
+			.id-lrn-label { color: var(--card-red); margin-right: 0.9mm; }
+			.id-lrn-missing { color: var(--card-ink); }
+			.id-qr {
+				margin-top: auto;
+				width: 26mm;
+				height: 26mm;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+			.id-qr img {
+				width: 26mm;
+				height: 26mm;
+				image-rendering: pixelated;
+				image-rendering: crisp-edges;
+			}
+			.id-qr-missing {
+				width: 26mm;
+				height: 26mm;
+				box-sizing: border-box;
+				border: 0.3mm dashed #d1d5db;
+				background: #f9fafb;
+				color: #6b7280;
+				font-size: 2.4mm;
+				line-height: 1.2;
+				text-align: center;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 1.5mm;
+				text-decoration: none;
+			}
+			@media print {
+				.id-toolbar, .id-note, .id-pager, .id-empty { display: none !important; }
+				.id-page { margin: 0 !important; box-shadow: none !important; }
+				.id-card { box-shadow: none; }
+				html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+				* { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+			}
+		</style>
+		if v.Layout.Paper == idcard.PaperLetter {
+			<style>
+				@page { size: letter; margin: 0; }
+			</style>
+		} else {
+			<style>
+				@page { size: A4; margin: 0; }
+			</style>
+		}
+	</div>
+}
+
+func paperLinkClass(on bool) string {
+	if on {
+		return "id-paper id-paper-on"
+	}
+	return "id-paper"
+}
+
+templ studentIDCard(s *student.ProjectedStudent) {
+	<div class="id-slot">
+		<span class="crop crop-tl"></span>
+		<span class="crop crop-tr"></span>
+		<span class="crop crop-bl"></span>
+		<span class="crop crop-br"></span>
+		<article class="id-card">
+			<svg class="id-bands" viewBox="0 0 54 85" preserveAspectRatio="none" aria-hidden="true">
+				<path fill="#cb2129" d="M0,0 C9,7 6.5,24 5.5,42.5 C6.5,61 9,78 0,85 Z"></path>
+				<path fill="#cb2129" d="M54,0 C45,7 47.5,24 48.5,42.5 C47.5,61 45,78 54,85 Z"></path>
+			</svg>
+			<div class="id-body">
+				<div class="id-logo">
+					<img src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
+				</div>
+				<div class="id-program">FEEDING PROGRAM</div>
+				<div class="id-photo">
+					if s.ProfilePhotoID != "" {
+						<img src={ photoSrc(s.ProfilePhotoID) } alt={ cardName(s) } onerror="this.remove()"/>
+					}
+					<div class="id-photo-fallback">
+						<svg viewBox="0 0 64 64" aria-hidden="true">
+							<circle cx="32" cy="22" r="10" fill="#c5c8ce"></circle>
+							<path d="M14 54c1.5-12 8.5-18 18-18s16.5 6 18 18" fill="#c5c8ce"></path>
+						</svg>
+						<span>Photo</span>
+					</div>
+				</div>
+				<div class="id-name" style={ nameCSS(s) }>{ cardName(s) }</div>
+				<div class="id-lrn" style={ lrnCSS(s) }>
+					<span class="id-lrn-label">LRN</span>
+					if s.StudentID != "" {
+						<span>{ s.StudentID }</span>
+					} else {
+						<span class="id-lrn-missing">—</span>
+					}
+				</div>
+				<div class="id-qr">
+					if s.QRCode != "" {
+						<img src={ qrSrc(s.QRCode) } alt="Student QR code"/>
+					} else {
+						<a
+							class="id-qr-missing"
+							href={ templ.SafeURL(fmt.Sprintf("/admin/student/%d", s.ID)) }
+						>No QR code yet</a>
+					}
+				</div>
+			</div>
+		</article>
+	</div>
+}
