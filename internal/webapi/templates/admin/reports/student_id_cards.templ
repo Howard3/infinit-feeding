@@ -107,8 +107,8 @@ templ StudentIDCards(v IDCardView) {
 				padding: 2.4mm 8.2mm 1.8mm;
 				box-sizing: border-box;
 			}
-			.id-logo { width: 34mm; height: 12mm; }
-			.id-logo svg { width: 100%; height: 100%; display: block; }
+			.id-logo { width: 32mm; height: 12.8mm; }
+			.id-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 			.id-program {
 				margin: 0.4mm 0 0;
 				color: #CB2129;
@@ -240,7 +240,7 @@ templ studentIDCard(s *student.ProjectedStudent) {
 			</svg>
 			<div class="id-body">
 				<div class="id-logo">
-					@templ.Raw(idcard.LogoSVG())
+					<img src="/static/img/iogf-logo.png" alt="Infinit-O Foundation"/>
 				</div>
 				<div class="id-program">FEEDING PROGRAM</div>
 				<div class="id-photo">

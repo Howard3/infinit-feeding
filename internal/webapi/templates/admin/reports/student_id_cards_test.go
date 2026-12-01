@@ -39,7 +39,7 @@ func TestStudentIDCardsMarkup(t *testing.T) {
 		"LRN",
 		"123456789012",
 		"FEEDING PROGRAM",
-		"INFINIT-",
+		"/static/img/iogf-logo.png",
 		"id-photo-fallback",
 		"No QR code yet",
 		"/student/profile/photo/photo-9",
@@ -126,6 +126,11 @@ func TestWriteCardSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	photoURI := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(photo)
+	logo, err := os.ReadFile("../../../../../static/img/iogf-logo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logoURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(logo)
 
 	names := []struct{ first, last, lrn, code, photo string }{
 		{"Juan", "Dela Cruz", "123456789012", "K7mnpQR3st", ""},
@@ -152,6 +157,7 @@ func TestWriteCardSamples(t *testing.T) {
 	html := renderCards(t, students, idcard.SheetLayout(idcard.PaperA4))
 	html = inlineQR(t, html)
 	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria", photoURI)
+	html = strings.ReplaceAll(html, "/static/img/iogf-logo.png", logoURI)
 	page := "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>ID cards</title></head><body style=\"margin:0;background:#e5e7eb\">" + html + "</body></html>"
 	if err := os.WriteFile(dir+"/id-cards-a4.html", []byte(page), 0o644); err != nil {
 		t.Fatal(err)
@@ -159,6 +165,7 @@ func TestWriteCardSamples(t *testing.T) {
 
 	one := renderCards(t, students[:1], idcard.SheetLayout(idcard.PaperA4))
 	one = inlineQR(t, one)
+	one = strings.ReplaceAll(one, "/static/img/iogf-logo.png", logoURI)
 	// Keep a single card, not the full empty A4 sheet, for the close-up.
 	start := strings.Index(one, `<div class="id-slot">`)
 	end := strings.Index(one, `</section>`)
