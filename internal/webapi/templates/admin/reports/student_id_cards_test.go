@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -12,6 +13,186 @@ import (
 	"geevly/internal/student"
 	"geevly/internal/webapi/idcard"
 )
+
+func TestRosterPageRendersShowingAndBatch(t *testing.T) {
+	roster := []*student.ProjectedStudent{
+		{ID: 1, FirstName: "Ana", LastName: "Cruz", StudentID: "111"},
+		{ID: 2, FirstName: "Bea", LastName: "Cruz", StudentID: "222"},
+	}
+	var buf strings.Builder
+	err := StudentIDCards(IDCardView{
+		Students: []*student.ProjectedStudent{
+			{ID: 1, FirstName: "Ana", LastName: "Cruz", StudentID: "111", QRCode: "abcdefghij"},
+		},
+		SchoolName: "School 3",
+		Layout:     idcard.SheetLayout(idcard.PaperA4),
+		List: PrintList{
+			Show:       true,
+			SchoolName: "School 3",
+			Query:      "cruz",
+			Roster:     roster,
+			Window:     idcard.WindowFor(1, 2, 5),
+			Batch:      idcard.ResolveSelection(5, idcard.FormatCards, idcard.PaperA4, 0, 0, 0, false, false),
+			Paper:      idcard.PaperA4,
+			Format:     idcard.FormatCards,
+			Filters:    map[string][]string{"school_id": {"3"}, "q": {"cruz"}, "format": {"cards"}, "paper": {"a4"}, "batch_index": {"1"}},
+			QRHref:     "/admin/reports/student-qr-bulk?school_id=3&q=cruz&batch_reset=1",
+			A4Href:     "/admin/reports/student-qr-bulk?format=cards&paper=a4&school_id=3&q=cruz&batch_reset=1",
+			LetterHref: "/admin/reports/student-qr-bulk?format=cards&paper=letter&school_id=3&q=cruz&batch_reset=1",
+		},
+	}).Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	for _, want := range []string{
+		"Print student ID cards",
+		"School 3 · 5 active students",
+		"Showing 1–2 of 5",
+		"Step 1: Choose a batch",
+		"Step 2 (optional): Check the student list",
+		"Batch (5 sheets each)",
+		"school_id=3",
+		"q=cruz",
+		"No.",
+		"In batch",
+		"Print batch 1",
+		"Preview all 5",
+		"slow on mobile data",
+		`id="roster"`,
+		`id="batch-choice-1"`,
+		`id="format-qr"`,
+		`id="format-a4"`,
+		`id="format-letter"`,
+		`id="roster-search-btn"`,
+		`name="prev_q"`,
+		`hx-disabled-elt="find button"`,
+		`id="print-status-live"`,
+		`hx-target="#roster"`,
+		`loading="lazy"`,
+	} {
+		got := strings.Contains(body, want)
+		if want == `loading="lazy"` {
+			if got {
+				t.Fatal("preview images must not be lazy")
+			}
+			continue
+		}
+		if !got {
+			t.Errorf("markup missing %q", want)
+		}
+	}
+	if strings.Contains(body, `id="print-status" role="status"`) {
+		t.Fatal("the visible image counter is a live region")
+	}
+}
+
+func TestWritePagedPreview(t *testing.T) {
+	dir := os.Getenv("CARD_SAMPLE_DIR")
+	if dir == "" {
+		t.Skip("set CARD_SAMPLE_DIR to write rendered samples")
+	}
+	names := []struct{ first, last string }{
+		{"Ana", "Cruz"}, {"Bea", "Cruz"}, {"Juan", "Dela Cruz"}, {"Liza", "Garcia"},
+		{"Pedro", "Mendoza"}, {"Rosa", "Navarro"}, {"Sofia", "Ocampo"}, {"Tomas", "Perez"},
+		{"Uma", "Quinto"}, {"Vera", "Ramos"}, {"Wella", "Santos"}, {"Xeno", "Torres"},
+		{"Yana", "Uy"}, {"Zeke", "Villanueva"}, {"Nico", "Wong"},
+	}
+	roster := make([]*student.ProjectedStudent, len(names))
+	for i, n := range names {
+		photo := ""
+		if i == 4 {
+			photo = "no-such-photo"
+		}
+		roster[i] = &student.ProjectedStudent{
+			ID: uint(i + 1), FirstName: n.first, LastName: n.last,
+			StudentID: fmt.Sprintf("100%d", i+1), QRCode: "abcdefghij",
+			ProfilePhotoID: photo,
+		}
+	}
+	filters := map[string][]string{
+		"school_id": {"3"}, "q": {"cruz"}, "limit": {"15"}, "batch_index": {"1"},
+	}
+	cardBatch := idcard.ResolveSelection(54, idcard.FormatCards, idcard.PaperA4, 0, 0, 0, false, false)
+	cardList := PrintList{
+		Show: true, SchoolName: "School 3", Query: "cruz", Roster: roster,
+		Window: idcard.WindowFor(1, 15, 54), Batch: cardBatch,
+		Paper: idcard.PaperA4, Format: idcard.FormatCards, Filters: filters,
+		QRHref:     "/admin/reports/student-qr-bulk?school_id=3&q=cruz&batch_reset=1",
+		A4Href:     "/admin/reports/student-qr-bulk?format=cards&paper=a4&school_id=3&q=cruz&batch_reset=1",
+		LetterHref: "/admin/reports/student-qr-bulk?format=cards&paper=letter&school_id=3&q=cruz&batch_reset=1",
+	}
+	writeSample(t, dir+"/cards.html", StudentIDCards(IDCardView{
+		Students: roster[:9], SchoolName: "School 3", Layout: idcard.SheetLayout(idcard.PaperA4), List: cardList,
+	}))
+	custom := idcard.ResolveSelection(54, idcard.FormatCards, idcard.PaperA4, 0, 8, 12, false, true)
+	cardList.Batch = custom
+	cardList.Filters = map[string][]string{
+		"school_id": {"3"}, "q": {"cruz"}, "limit": {"15"}, "custom": {"1"},
+		"batch_from": {"1"}, "batch_to": {"5"},
+	}
+	writeSample(t, dir+"/cards-custom.html", StudentIDCards(IDCardView{
+		Students: roster[:9], SchoolName: "School 3", Layout: idcard.SheetLayout(idcard.PaperA4), List: cardList,
+	}))
+	qrBatch := idcard.ResolveSelection(100, idcard.FormatQR, idcard.PaperA4, 0, 0, 0, false, false)
+	qrFilters := map[string][]string{"school_id": {"3"}, "q": {"cruz"}, "limit": {"15"}, "batch_index": {"1"}}
+	qrList := PrintList{
+		Show: true, SchoolName: "School 3", Query: "cruz", Roster: roster,
+		Window: idcard.WindowFor(1, 15, 100), Batch: qrBatch,
+		Paper: idcard.PaperA4, Format: idcard.FormatQR, Filters: qrFilters,
+		QRHref:     "/admin/reports/student-qr-bulk?school_id=3&q=cruz&batch_reset=1",
+		A4Href:     "/admin/reports/student-qr-bulk?format=cards&paper=a4&school_id=3&q=cruz&batch_reset=1",
+		LetterHref: "/admin/reports/student-qr-bulk?format=cards&paper=letter&school_id=3&q=cruz&batch_reset=1",
+	}
+	writeSample(t, dir+"/qr.html", StudentQRBulk(roster[:6], qrList))
+}
+
+func writeSample(t *testing.T, path string, component templComponent) {
+	t.Helper()
+	var buf strings.Builder
+	if err := component.Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+	png, err := idcard.EncodeLookupQR("abcdefghij", 180)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qrURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	qrURL := "/admin/student/QRCode?data=" + idcard.QRDataParam("abcdefghij") + "&amp;size=" + fmt.Sprintf("%d", idcard.PrintQRPixels)
+	page = strings.ReplaceAll(page, qrURL, qrURI)
+	logo, err := os.ReadFile("../../../../../static/img/iogf-logo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = strings.ReplaceAll(page, "/static/img/iogf-logo.png", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(logo))
+	page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Print</title><script src=\"/static/qrcode.min.js\"></script></head><body style=\"margin:0;background:#f3f4f6\">" + page + "</body></html>"
+	if err := os.WriteFile(path, []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// templComponent is the Render method both pages share.
+type templComponent interface {
+	Render(context.Context, io.Writer) error
+}
+
+func TestLeadInCardsButtonLabel(t *testing.T) {
+	var buf strings.Builder
+	if err := StudentQRLeadIn(map[string]string{"3": "School 3"}).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	body := buf.String()
+	if !strings.Contains(body, "Generate ID cards") || !strings.Contains(body, "Generate QR codes") {
+		t.Fatal("submit button does not switch with the format")
+	}
+}
+
+func TestCardNameNil(t *testing.T) {
+	if cardName(nil) != "" {
+		t.Fatal("nil student should not panic")
+	}
+}
 
 func TestStudentIDCardsMarkup(t *testing.T) {
 	const code = "K7mnpQR3st"
@@ -201,7 +382,7 @@ func TestWriteCardSamples(t *testing.T) {
 	}
 	html := renderCards(t, students, idcard.SheetLayout(idcard.PaperA4))
 	html = inlineQR(t, html)
-	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria", photoURI)
+	html = strings.ReplaceAll(html, "/student/profile/photo/photo-maria?w=320", photoURI)
 	html = strings.ReplaceAll(html, "/static/img/iogf-logo.png", logoURI)
 	html = strings.ReplaceAll(html, "/static/fonts/roboto/", "fonts/")
 	page := "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>ID cards</title></head><body style=\"margin:0;background:#e5e7eb\">" + html + "</body></html>"

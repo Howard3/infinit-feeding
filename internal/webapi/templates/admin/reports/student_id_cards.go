@@ -15,6 +15,9 @@ func cardSheets(students []*student.ProjectedStudent, per int) [][]*student.Proj
 }
 
 func cardName(s *student.ProjectedStudent) string {
+	if s == nil {
+		return ""
+	}
 	return idcard.DisplayName(s.FirstName, s.LastName)
 }
 
@@ -35,5 +38,6 @@ func qrSrc(code string) templ.SafeURL {
 }
 
 func photoSrc(id string) templ.SafeURL {
-	return templ.SafeURL("/student/profile/photo/" + url.PathEscape(id))
+	// w=320 matches webapi.cardPhotoEdge. The photo route scales the JPEG.
+	return templ.SafeURL("/student/profile/photo/" + url.PathEscape(id) + "?w=320")
 }

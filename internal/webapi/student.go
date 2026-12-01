@@ -20,7 +20,12 @@ func (s *Server) studentProfilePhoto(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// TODO: don't assume the file is jpeg
+	// Card pages ask for ?w=320 so a phone does not download the camera original.
+	if edge := photoEdge(r.URL.Query().Get("w")); edge > 0 {
+		bytes = fitJPEG(bytes, edge)
+	}
 	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Length", strconv.Itoa(len(bytes)))
 	w.Write(bytes)
 }
