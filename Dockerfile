@@ -1,6 +1,9 @@
-# Pin 1.25.5. The floating tag golang:1 moved to 1.26+ and rejects
-# go-libsql's cgo link (disallowed LTO section ".llvmbc").
-ARG GO_VERSION=1.25.5
+# Pin the latest Go 1.25 patch. golang:1 is Go 1.27, and Go 1.26.11+
+# rejects go-libsql (disallowed LTO section ".llvmbc").
+# 1.25.14 is the newest 1.25.x published on go.dev/dl, and the image
+# tag golang:1.25.14-bookworm exists. Some stdlib advisories have no
+# fix on the 1.25 line.
+ARG GO_VERSION=1.25.14
 FROM golang:${GO_VERSION}-bookworm as builder
 
 # Stay on this image's Go. Do not download a newer toolchain.
