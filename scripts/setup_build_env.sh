@@ -39,8 +39,8 @@ if ! curl -fsSL https://deb.nodesource.com/setup_23.x | bash -; then
     exit 1
 fi
 
-if ! apt-get install -y nodejs; then
-    echo "Failed to install Node.js and npm"
+if ! apt-get install -y nodejs binutils; then
+    echo "Failed to install Node.js, npm, or binutils"
     exit 1
 fi
 
