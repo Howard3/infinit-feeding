@@ -9,6 +9,8 @@ tasks:
       - task watch:tailwind & air main.go
   dev:setup:
     desc: "setup development environment"
+    deps:
+      - build:strip-libsql
     cmds:
       - |
         # Generate development build info
@@ -24,9 +26,14 @@ tasks:
         }
         EOF
         echo "Development build info created"
+  build:strip-libsql:
+    desc: "drop embedded LLVM bitcode from the go-libsql archive so Go 1.26+ can link it"
+    cmds:
+      - ./scripts/strip_libsql_lto.sh
   build:dependencies:
     desc: "run dependency builds"
     deps:
+      - build:strip-libsql
       - build:templates
       - build:buf
       - build:tailwind

@@ -1,6 +1,8 @@
-# Pin 1.25.5. The floating tag golang:1 moved to 1.26+ and rejects
-# go-libsql's cgo link (disallowed LTO section ".llvmbc").
-ARG GO_VERSION=1.25.5
+# Go 1.26.11 is a supported release whose stdlib fixes are not on the 1.25
+# line. It rejects go-libsql's prebuilt archive (disallowed LTO section
+# ".llvmbc"). scripts/strip_libsql_lto.sh removes that embedded bitcode
+# before the link. Image tag: golang:1.26.11-bookworm.
+ARG GO_VERSION=1.26.11
 FROM golang:${GO_VERSION}-bookworm as builder
 
 # Stay on this image's Go. Do not download a newer toolchain.
@@ -17,6 +19,9 @@ RUN npm i
 COPY . .
 RUN task build:info
 RUN task build:dependencies
+# task build:dependencies also runs this. Run it again immediately before
+# the link so a cache hit on the task layer cannot skip a wiped module cache.
+RUN ./scripts/strip_libsql_lto.sh
 RUN CGO_ENABLED=1 go build -v -o /run-app .
 
 
